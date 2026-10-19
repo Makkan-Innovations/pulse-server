@@ -11,7 +11,16 @@ import { ProjectsModule } from './projects/projects.module';
 import { AnalysisModule } from './analysis/analysis.module';
 
 @Module({
-  imports: [AuthModule, UsersModule, FormsModule, QuestionsModule, ResponsesModule, ExportsModule, ProjectsModule, AnalysisModule],
+  imports: [
+    AuthModule,
+    UsersModule,
+    FormsModule,
+    QuestionsModule,
+    ResponsesModule,
+    ExportsModule,
+    ProjectsModule,
+    AnalysisModule,
+  ],
   controllers: [AppController],
   providers: [AppService],
 })
