@@ -3,6 +3,8 @@
 /node_modules
 /build
 
+Ellanote.txt
+
 # TypeScript build cache
 *.tsbuildinfo
 

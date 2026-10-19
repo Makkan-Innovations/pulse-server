@@ -9,4 +9,15 @@ export class AppController {
   getHello(): string {
     return this.appService.getHello();
   }
+
+  @Get('health')
+  Health(): object {
+    return {
+      status: 'success',
+      message: 'API is running',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+
+    }
+  }
 }

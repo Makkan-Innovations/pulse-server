@@ -9,6 +9,7 @@ import { ResponsesModule } from './responses/responses.module';
 import { ExportsModule } from './exports/exports.module';
 import { ProjectsModule } from './projects/projects.module';
 import { AnalysisModule } from './analysis/analysis.module';
+import { ConfigModule } from '@nestjs/config';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { AnalysisModule } from './analysis/analysis.module';
     ExportsModule,
     ProjectsModule,
     AnalysisModule,
+    ConfigModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [AppService],
