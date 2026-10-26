@@ -29,7 +29,7 @@ model User {
 
   forms     Form[]
   projects  Project[]
- responses  Response[]
+  responses  Response[]
   @@map("users")
   
 }
