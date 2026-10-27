@@ -5,11 +5,11 @@ This directory contain the intial FastAPI service skeleton for the pulse ml serv
 
 ## Project structure
 ### src/model
-- pulse.py : It define thhe FastAPI app and /health endpoint
+- pulse.py : It define the FastAPI app and /health endpoint
 - requirements.txt: dependency
 - README.md : Overview of the project
 - Dockerfile : It define how to build the image and run the service in the container.
-- .dockerignore : It exclude unneccesary files
+- .dockerignore : It exclude unnecessary files
 - .gitignore: It exclude specfic files from git tracking
 
 ## Requirement
@@ -36,13 +36,13 @@ The service will listen on port 8000 inside the container and be accessible on p
 
 Open the following URL in your browser:
 
-http://127.0.0.1:8001/health
+http://127.0.0.1:8000/health
 
 A successful response should return HTTP 200 and the JSON status defined in pulse.py.
 
 ## View the API Documentation
 
-http://127.0.0.1:8001/docs
+http://127.0.0.1:8000/docs
 
 ## Container Health Monitoring
 
