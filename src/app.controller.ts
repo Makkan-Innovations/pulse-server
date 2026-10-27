@@ -13,7 +13,12 @@ export class AppController {
   }
 
   @Get('health')
-  Health(): object {
+  getHealth(): {
+    status: string;
+    message: string;
+    uptime: number;
+    timestamp: string;
+  } {
     return {
       status: 'success',
       message: 'API is running',
