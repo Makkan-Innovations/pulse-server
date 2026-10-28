@@ -19,34 +19,35 @@ enum Role {
 }
 
 model User {
-  id        String    @id @default(uuid()) @db.Uuid
-  name      String
-  email     String    @unique
+  id    String @id @default(uuid()) @db.Uuid
+  name  String
+  email String @unique
 
   role Role @default(RESPONDENT)
-  
-  createdAt DateTime  @default(now()) @map("created_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
 
   forms     Form[]
-  projects  Project[]
-  responses  Response[]
+  responses Response[]
+  analysis  Analysis[]
+
   @@map("users")
-  
 }
 
-model Project {
-  id         String  @id @default(uuid()) @db.Uuid
-  name       String
-  ownerId    String  @map("owner_id") @db.Uuid
-  apiKeyHash String? @map("api_key_hash")
-  active     Boolean @default(true)
+model Analysis {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  formId    String   @map("form_id") @db.Uuid
+  kind      String
+  results   Json
+  createdAt DateTime @default(now()) @map("created_at")
 
-  owner      User    @relation(fields: [ownerId], references: [id])
-  forms      Form[]
-
+  owner User @relation(fields: [ownerId], references: [id])
+  form  Form @relation(fields: [formId], references: [id])
 
   @@index([ownerId])
-  @@map("projects")
+  @@index([formId])
+  @@map("analysis")
 }
 
 enum FormStatus {
@@ -63,30 +64,27 @@ enum FormType {
 }
 
 model Form {
-  id          String   @id @default(uuid()) @db.Uuid
+  id          String     @id @default(uuid()) @db.Uuid
   title       String
   description String?
-  type       FormType
-  status FormStatus @default(DRAFT)
-  settings    Json     @default("{}")
-  version     Int      @default(1)
+  type        FormType
+  status      FormStatus @default(DRAFT)
+  settings    Json       @default("{}")
+  version     Int        @default(1)
 
-  ownerId     String   @map("owner_id") @db.Uuid
-  owner       User     @relation(fields: [ownerId], references: [id])
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation(fields: [ownerId], references: [id])
 
-  projectId   String?  @map("project_id") @db.Uuid
-  project     Project? @relation(fields: [projectId], references: [id])
+  questions Question[]
 
-  questions   Question[]
-
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  deletedAt   DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
 
   responses Response[]
+  analysis  Analysis[]
 
   @@index([ownerId, deletedAt])
-  @@index([projectId])
   @@map("forms")
 }
 
@@ -99,16 +97,16 @@ enum QuestionType {
 }
 
 model Question {
-  id        String  @id @default(uuid()) @db.Uuid
-  type      QuestionType  
-  label     String
-  helpText  String? @map("help_text")
-  required  Boolean @default(false)
-  config    Json    @default("{}")
-  position  Int
+  id       String       @id @default(uuid()) @db.Uuid
+  type     QuestionType
+  label    String
+  helpText String?      @map("help_text")
+  required Boolean      @default(false)
+  config   Json         @default("{}")
+  position Int
 
-  formId    String  @map("form_id") @db.Uuid
-  form      Form    @relation(fields: [formId], references: [id])
+  formId  String   @map("form_id") @db.Uuid
+  form    Form     @relation(fields: [formId], references: [id])
   answers Answer[]
 
   @@unique([formId, position])
@@ -116,19 +114,19 @@ model Question {
 }
 
 model Response {
-  id           String   @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
-  formId       String   @map("form_id") @db.Uuid
-  form         Form     @relation(fields: [formId], references: [id])
+  formId String @map("form_id") @db.Uuid
+  form   Form   @relation(fields: [formId], references: [id])
 
-  formVersion  Int      @map("form_version") @default(1)
+  formVersion Int @default(1) @map("form_version")
 
-  respondentId String?  @map("respondent_id") @db.Uuid
-  respondent   User?    @relation(fields: [respondentId], references: [id])
+  respondentId String? @map("respondent_id") @db.Uuid
+  respondent   User?   @relation(fields: [respondentId], references: [id])
 
-  submittedAt  DateTime @default(now()) @map("submitted_at")
+  submittedAt DateTime @default(now()) @map("submitted_at")
 
-  answers      Answer[]
+  answers Answer[]
 
   @@index([formId, submittedAt])
   @@index([respondentId])
@@ -136,7 +134,7 @@ model Response {
 }
 
 model Answer {
-  id         String   @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
   responseId String   @map("response_id") @db.Uuid
   response   Response @relation(fields: [responseId], references: [id])
@@ -144,7 +142,7 @@ model Answer {
   questionId String   @map("question_id") @db.Uuid
   question   Question @relation(fields: [questionId], references: [id])
 
-  value      Json
+  value Json
 
   @@unique([responseId, questionId])
   @@index([questionId])
