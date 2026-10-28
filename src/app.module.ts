@@ -10,6 +10,7 @@ import { ExportsModule } from './exports/exports.module';
 import { ProjectsModule } from './projects/projects.module';
 import { AnalysisModule } from './analysis/analysis.module';
 import { ConfigModule } from '@nestjs/config';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
@@ -21,7 +22,11 @@ import { ConfigModule } from '@nestjs/config';
     ExportsModule,
     ProjectsModule,
     AnalysisModule,
-    ConfigModule.forRoot(),
+    ConfigModule.forRoot({
+      isGlobal: true,  // MakeS the configuration available globally
+      envFilePath: '.env',
+    }),
+    PrismaModule,
   ],
   controllers: [AppController],
   providers: [AppService],

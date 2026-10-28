@@ -57,6 +57,32 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Database (Prisma) setup
+
+```bash
+# Install dependencies.
+$ npm install
+
+# Format the schema
+npx prisma format
+
+# Validate the schema
+npx prisma validate
+
+# Generate Prisma Client
+npx prisma generate
+
+# Create and apply the initial migration during development.
+$ npx prisma migrate dev --name init
+
+# Run the configured seed script, if one exists.
+$ npx prisma db seed
+
+# Open the database browser.
+$ npx prisma studio
+
+```
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

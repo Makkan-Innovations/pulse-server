@@ -1,0 +1,150 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  CREATOR
+  RESPONDENT
+}
+
+model User {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String
+  email String @unique
+
+  role Role @default(RESPONDENT)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  forms     Form[]
+  responses Response[]
+  analysis  Analysis[]
+
+  @@map("users")
+}
+
+model Analysis {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  formId    String   @map("form_id") @db.Uuid
+  kind      String
+  results   Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  owner User @relation(fields: [ownerId], references: [id])
+  form  Form @relation(fields: [formId], references: [id])
+
+  @@index([ownerId])
+  @@index([formId])
+  @@map("analysis")
+}
+
+enum FormStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum FormType {
+  FEEDBACK
+  APPLICATION
+  POLL
+  SURVEY
+}
+
+model Form {
+  id          String     @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  type        FormType
+  status      FormStatus @default(DRAFT)
+  settings    Json       @default("{}")
+  version     Int        @default(1)
+
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation(fields: [ownerId], references: [id])
+
+  questions Question[]
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  responses Response[]
+  analysis  Analysis[]
+
+  @@index([ownerId, deletedAt])
+  @@map("forms")
+}
+
+enum QuestionType {
+  SHORT_TEXT
+  LONG_TEXT
+  MULTIPLE_CHOICE
+  RATING
+  FILE_UPLOAD
+}
+
+model Question {
+  id       String       @id @default(uuid()) @db.Uuid
+  type     QuestionType
+  label    String
+  helpText String?      @map("help_text")
+  required Boolean      @default(false)
+  config   Json         @default("{}")
+  position Int
+
+  formId  String   @map("form_id") @db.Uuid
+  form    Form     @relation(fields: [formId], references: [id])
+  answers Answer[]
+
+  @@unique([formId, position])
+  @@map("questions")
+}
+
+model Response {
+  id String @id @default(uuid()) @db.Uuid
+
+  formId String @map("form_id") @db.Uuid
+  form   Form   @relation(fields: [formId], references: [id])
+
+  formVersion Int @default(1) @map("form_version")
+
+  respondentId String? @map("respondent_id") @db.Uuid
+  respondent   User?   @relation(fields: [respondentId], references: [id])
+
+  submittedAt DateTime @default(now()) @map("submitted_at")
+
+  answers Answer[]
+
+  @@index([formId, submittedAt])
+  @@index([respondentId])
+  @@map("responses")
+}
+
+model Answer {
+  id String @id @default(uuid()) @db.Uuid
+
+  responseId String   @map("response_id") @db.Uuid
+  response   Response @relation(fields: [responseId], references: [id])
+
+  questionId String   @map("question_id") @db.Uuid
+  question   Question @relation(fields: [questionId], references: [id])
+
+  value Json
+
+  @@unique([responseId, questionId])
+  @@index([questionId])
+  @@map("answers")
+}
