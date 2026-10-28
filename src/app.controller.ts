@@ -28,7 +28,7 @@ export class AppController {
     }
   }
   @Get('health/db')
-  async checkDatabase() {
+  async checkDatabase(): Promise<{ status: string; database: string }> {
   await this.prisma.$queryRaw`SELECT 1`;
   return { status: 'ok', database: 'connected' };
   }
