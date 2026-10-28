@@ -15,6 +15,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
     restart: unless-stopped
 
   app:
@@ -41,43 +42,6 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
-
-  app-prod:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: production
-    container_name: pulse-server-prod
-    ports:
-      - "${PORT:-3000}:3000"
-    env_file:
-      - .env
-    environment:
-      - NODE_ENV=production
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-pulse}:${POSTGRES_PASSWORD:-pulse}@db:5432/${POSTGRES_DB:-pulse}
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-    profiles:
-      - prod
-
-  migrate:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: builder
-    command: npx prisma migrate deploy
-    container_name: pulse-server-migrate
-    env_file:
-      - .env
-    environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-pulse}:${POSTGRES_PASSWORD:-pulse}@db:5432/${POSTGRES_DB:-pulse}
-    depends_on:
-      db:
-        condition: service_healthy
-    profiles:
-      - tools
 
 volumes:
   pulse-db-data:

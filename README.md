@@ -83,6 +83,149 @@ $ npx prisma studio
 
 ```
 
+## Docker
+
+The project includes a multi-stage `Dockerfile` and a `docker-compose.yml` for running the application and a Postgres database locally.
+
+### Prerequisites
+
+- Docker Engine with the Compose plugin (`docker compose`)
+- A local `.env` file (start from the example):
+
+```bash
+$ cp .env.example .env
+```
+
+### Services
+
+| Service | Purpose | Image target |
+| --- | --- | --- |
+| `db` | Postgres 16 database | `postgres:16-alpine` |
+| `app` | Development server with hot reload | `builder` |
+
+### Configuration
+
+Compose reads `.env` for variable interpolation. These values are used:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | Host port for the app |
+| `POSTGRES_PORT` | `5432` | Host port for Postgres |
+| `POSTGRES_USER` | `pulse` | Database user |
+| `POSTGRES_PASSWORD` | `pulse` | Database password |
+| `POSTGRES_DB` | `pulse` | Database name |
+
+Inside containers, `DATABASE_URL` is set automatically to the `db` service:
+
+```text
+postgresql://<POSTGRES_USER>:<POSTGRES_PASSWORD>@db:5432/<POSTGRES_DB>
+```
+
+The `DATABASE_URL` in `.env` is only used when running tools on the host (for example, `npx prisma studio`); it is overridden inside Compose.
+
+### Development
+
+Build and start the app and database:
+
+```bash
+$ docker compose up --build
+```
+
+The development service:
+
+- uses the `builder` stage, so dev dependencies and the Prisma CLI are available
+- applies existing migrations with `prisma migrate deploy` before starting Nest
+- watches for file changes through the bind mount
+- serves the API at `http://localhost:3000`
+- serves Swagger at `http://localhost:3000/api`
+
+Useful commands:
+
+```bash
+# Run in the background
+$ docker compose up -d --build
+
+# Follow application logs
+$ docker compose logs -f app
+
+# Open a shell in the app container
+$ docker compose exec app sh
+
+# Apply existing migrations manually
+$ docker compose exec app npx prisma migrate deploy
+
+# Create a new migration after changing prisma/schema.prisma
+$ docker compose exec app npx prisma migrate dev --name <migration-name>
+
+# Regenerate the Prisma client
+$ docker compose exec app npx prisma generate
+
+# Run the test suite
+$ docker compose exec app npm test
+```
+
+Migrations created in the container are written to the host through the bind mount, so they can be committed normally.
+
+Stop the stack:
+
+```bash
+# Keep the database volume
+$ docker compose down
+
+# Remove containers and the database volume (deletes all local data)
+$ docker compose down -v
+```
+
+### Production image
+
+The production image is the deployment artifact. Build it with:
+
+```bash
+$ docker build --target production -t pulse-server:prod .
+```
+
+It installs only production dependencies, copies the compiled `dist` output, and runs as a non-root user. It does not include the Prisma CLI and does not run migrations automatically.
+
+To smoke-test the production image locally against a reachable database:
+
+```bash
+$ docker run --rm -p 3000:3000 \
+    --env-file .env \
+    -e DATABASE_URL=postgresql://user:password@host:5432/dbname \
+    pulse-server:prod
+```
+
+Replace `DATABASE_URL` with a connection string that is reachable from the container.
+
+### Migrations in deployment
+
+Apply migrations before rolling out a new image, from CI or your platform's release command:
+
+```bash
+$ npm ci
+$ npx prisma migrate deploy
+```
+
+Run this with the production `DATABASE_URL` set. It uses the committed files in `prisma/migrations`. Because the production image does not contain the Prisma CLI, migrations must run outside the running application container. Run them before the new version starts and keep migrations backward-compatible while old and new instances overlap.
+
+### How the image is built
+
+The `Dockerfile` has two stages:
+
+1. **`builder`** installs all dependencies, copies `src` and the Prisma files, runs `prisma generate`, and then runs `npm run build`. Generation must happen before the build because `PrismaService` imports the generated client from `src/generated/prisma`.
+2. **`production`** installs only production dependencies and copies the compiled `dist` directory from the builder. The generated Prisma client is already compiled into `dist/generated/prisma`.
+
+`src/generated/prisma` is excluded in `.dockerignore` so the client is always generated fresh inside the image instead of being copied from the host.
+
+### Common issues
+
+- **Port already in use**: change `PORT` or `POSTGRES_PORT` in `.env`, then recreate the stack with `docker compose up -d --force-recreate`.
+- **Dependencies changed**: rebuild the image with `docker compose up --build`.
+- **Prisma client is stale**: run `docker compose exec app npx prisma generate`, or recreate the app container.
+- **Database schema is out of date**: run `docker compose exec app npx prisma migrate deploy`.
+- **Start from a clean database**: run `docker compose down -v` and start the stack again.
+- **`.env` missing**: Compose fails because services reference it with `env_file`; copy `.env.example` to `.env`.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
