@@ -1,10 +1,28 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: pulse-server-db
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-pulse}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-pulse}
+      - POSTGRES_DB=${POSTGRES_DB:-pulse}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pulse-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pulse} -d ${POSTGRES_DB:-pulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
       target: builder
-    command: npm run start:dev
+    command: sh -c "npx prisma migrate deploy && npm run start:dev"
     container_name: pulse-server-dev
     ports:
       - "${PORT:-3000}:3000"
@@ -14,9 +32,14 @@ services:
       - NODE_ENV=development
       - CHOKIDAR_USEPOLLING=true
       - WATCHPACK_POLLING=true
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pulse}:${POSTGRES_PASSWORD:-pulse}@db:5432/${POSTGRES_DB:-pulse}
     volumes:
       - .:/app:cached
       - /app/node_modules
+      - /app/src/generated/prisma
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   app-prod:
@@ -31,6 +54,30 @@ services:
       - .env
     environment:
       - NODE_ENV=production
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pulse}:${POSTGRES_PASSWORD:-pulse}@db:5432/${POSTGRES_DB:-pulse}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
     profiles:
       - prod
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    command: npx prisma migrate deploy
+    container_name: pulse-server-migrate
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pulse}:${POSTGRES_PASSWORD:-pulse}@db:5432/${POSTGRES_DB:-pulse}
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - tools
+
+volumes:
+  pulse-db-data:

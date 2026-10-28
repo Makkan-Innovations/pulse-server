@@ -14,6 +14,11 @@ COPY tsconfig*.json ./
 COPY nest-cli.json ./
 COPY src ./src
 
+# Copy Prisma schema and generate the client into src/generated/prisma
+COPY prisma ./prisma
+COPY prisma7.config.ts ./
+RUN npx prisma generate
+
 # Build the application
 RUN npm run build
 
