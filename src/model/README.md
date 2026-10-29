@@ -20,15 +20,15 @@ This directory contain the intial FastAPI service skeleton for the pulse ml serv
 
 ## Build the Docker Image
 Run the following command from the repository root:
-``bash
+```bash
 docker build -f src/model/Dockerfile -t pulse-model:dev src/model
-``
+```
 This builds the image using src/model/ as the Docker build context.
 
 ## Run the Service
-``bash
+```bash
 docker run --rm -p 8001:8000 pulse-model:dev
-``
+```
 
 The service will listen on port 8000 inside the container and be accessible on port 8001 on the host machine.
 
@@ -36,13 +36,13 @@ The service will listen on port 8000 inside the container and be accessible on p
 
 Open the following URL in your browser:
 
-http://127.0.0.1:8000/health
+http://127.0.0.1:8001/health
 
 A successful response should return HTTP 200 and the JSON status defined in pulse.py.
 
 ## View the API Documentation
 
-http://127.0.0.1:8000/docs
+http://127.0.0.1:8001/docs
 
 ## Container Health Monitoring
 

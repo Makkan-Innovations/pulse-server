@@ -1,5 +1,6 @@
 # compiled output
 /dist
+/.seed-dist
 /node_modules
 /build
 
