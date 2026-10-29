@@ -38,6 +38,7 @@ services:
       - .:/app:cached
       - /app/node_modules
       - /app/src/generated/prisma
+      - /app/dist
     depends_on:
       db:
         condition: service_healthy

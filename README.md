@@ -75,13 +75,28 @@ npx prisma generate
 # Create and apply the initial migration during development.
 $ npx prisma migrate dev --name init
 
-# Run the configured seed script, if one exists.
+# Seed the database with demo users, forms, and responses.
 $ npx prisma db seed
 
 # Open the database browser.
 $ npx prisma studio
 
 ```
+
+### Seed data
+
+`npx prisma db seed` (or `npm run db:seed`) creates the following demo accounts:
+
+| Email | Role |
+| --- | --- |
+| `admin@pulse.dev` | `ADMIN` |
+| `creator@pulse.dev` | `CREATOR` |
+| `jordan@pulse.dev` | `CREATOR` |
+| `riley@pulse.dev` | `RESPONDENT` |
+| `sam@pulse.dev` | `RESPONDENT` |
+| `taylor@pulse.dev` | `RESPONDENT` |
+
+It also creates three forms (customer feedback, job application, and team offsite poll) with questions and sample responses. Re-running the seed replaces the seeded forms and their responses while keeping the demo users up to date.
 
 ## Docker
 
