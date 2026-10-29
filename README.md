@@ -1,298 +1,331 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Pulse API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Pulse is a NestJS REST API for building forms, collecting responses, and running analysis. It uses Prisma 7 with PostgreSQL, exposes interactive API documentation through Swagger, and includes a FastAPI ML service skeleton under `src/model`.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+This README focuses on getting the project running locally. Two setups are supported and documented equally:
 
-## Description
+- [Fully Dockerized](#option-1-fully-dockerized) — the API and database both run in Docker.
+- [Host app with Dockerized Postgres](#option-2-host-app-with-dockerized-postgres) — the database runs in Docker while NestJS runs on your machine.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Prerequisites
 
-## Project setup
+- **Node.js 24+** and **npm** (the Docker images use Node 24).
+- **Docker Engine** with the Compose plugin (`docker compose`) for either local setup.
+- Ports **3000** (API) and **5432** (Postgres) available, or change them in `.env`.
+
+## Quick start
+
+Both options start by creating your local environment file:
 
 ```bash
-$ npm install
+cp .env.example .env
 ```
 
-## Compile and run the project
+The defaults use database `pulse` with user/password `pulse`/`pulse`. You can change these in `.env`, but keep `DATABASE_URL` and the `POSTGRES_*` values in sync.
+
+### Option 1: Fully Dockerized
+
+Start the database and the API with hot reload enabled:
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+docker compose up --build
 ```
 
-## Run tests
+On startup, the `app` container applies committed migrations and then runs `npm run start:dev`. Seed the demo data once the stack is healthy:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+docker compose exec app npm run db:seed
 ```
 
-## Database (Prisma) setup
+Open:
+
+- API root: <http://localhost:3000>
+- Health check: <http://localhost:3000/health>
+- Database health: <http://localhost:3000/health/db>
+- Swagger UI: <http://localhost:3000/api>
+
+Source changes on the host are picked up through the bind mount. Changes to `package.json` or the `Dockerfile` require a rebuild with `docker compose up --build`.
+
+### Option 2: Host app with Dockerized Postgres
+
+Run only the database in Docker:
 
 ```bash
-# Install dependencies.
-$ npm install
-
-# Format the schema
-npx prisma format
-
-# Validate the schema
-npx prisma validate
-
-# Generate Prisma Client
-npx prisma generate
-
-# Create and apply the initial migration during development.
-$ npx prisma migrate dev --name init
-
-# Seed the database with demo users, forms, and responses.
-$ npx prisma db seed
-
-# Open the database browser.
-$ npx prisma studio
-
+docker compose up -d db
 ```
 
-### Seed data
-
-`npx prisma db seed` (or `npm run db:seed`) creates the following demo accounts:
-
-| Email | Role |
-| --- | --- |
-| `admin@pulse.dev` | `ADMIN` |
-| `creator@pulse.dev` | `CREATOR` |
-| `jordan@pulse.dev` | `CREATOR` |
-| `riley@pulse.dev` | `RESPONDENT` |
-| `sam@pulse.dev` | `RESPONDENT` |
-| `taylor@pulse.dev` | `RESPONDENT` |
-
-It also creates three forms (customer feedback, job application, and team offsite poll) with questions and sample responses. Re-running the seed replaces the seeded forms and their responses while keeping the demo users up to date.
-
-## Docker
-
-The project includes a multi-stage `Dockerfile` and a `docker-compose.yml` for running the application and a Postgres database locally.
-
-### Prerequisites
-
-- Docker Engine with the Compose plugin (`docker compose`)
-- A local `.env` file (start from the example):
+Then install dependencies and prepare the database from the host:
 
 ```bash
-$ cp .env.example .env
+npm install
+npm run db:setup
 ```
 
-### Services
+`db:setup` generates the Prisma client, applies migrations, and seeds demo data. Start the API in watch mode:
 
-| Service | Purpose | Image target |
-| --- | --- | --- |
-| `db` | Postgres 16 database | `postgres:16-alpine` |
-| `app` | Development server with hot reload | `builder` |
+```bash
+npm run start:dev
+```
 
-### Configuration
+The app is available at the same URLs listed above.
 
-Compose reads `.env` for variable interpolation. These values are used:
+> **Database hostname:** host-run tools connect through `localhost:5432`. Compose overrides `DATABASE_URL` inside the `app` container to use the `db` service hostname instead.
+
+### Using an existing PostgreSQL database
+
+If you already have PostgreSQL running locally, create a database and point `DATABASE_URL` at it in `.env`:
+
+```text
+DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<database>
+```
+
+Then run:
+
+```bash
+npm install
+npm run db:setup
+npm run start:dev
+```
+
+## Environment variables
+
+Copy `.env.example` to `.env`. The file is not committed; `.env.example` is the template.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `3000` | Host port for the app |
-| `POSTGRES_PORT` | `5432` | Host port for Postgres |
-| `POSTGRES_USER` | `pulse` | Database user |
+| `PORT` | `3000` | Host port exposed by the API |
+| `NODE_ENV` | `development` | Runtime environment |
+| `DATABASE_URL` | `postgresql://pulse:pulse@localhost:5432/pulse` | Connection string used by host-run tools and the app |
+| `POSTGRES_USER` | `pulse` | Database user created by the `db` service |
 | `POSTGRES_PASSWORD` | `pulse` | Database password |
 | `POSTGRES_DB` | `pulse` | Database name |
+| `POSTGRES_PORT` | `5432` | Host port for Postgres |
 
-Inside containers, `DATABASE_URL` is set automatically to the `db` service:
+Compose reads these values for variable interpolation. Inside the `app` container, `DATABASE_URL` is always rebuilt to point at the `db` service:
 
 ```text
 postgresql://<POSTGRES_USER>:<POSTGRES_PASSWORD>@db:5432/<POSTGRES_DB>
 ```
 
-The `DATABASE_URL` in `.env` is only used when running tools on the host (for example, `npx prisma studio`); it is overridden inside Compose.
+## Available scripts
 
-### Development
+| Command | Description |
+| --- | --- |
+| `npm run start` | Start the app once |
+| `npm run start:dev` | Start with file watching and hot reload |
+| `npm run start:debug` | Start in watch mode with the debugger enabled |
+| `npm run build` | Compile the app to `dist/` |
+| `npm run start:prod` | Run the compiled app from `dist/` |
+| `npm run lint` | Lint `src/` and `test/` with oxlint |
+| `npm run format` | Format TypeScript with Prettier |
+| `npm test` | Run unit tests |
+| `npm run test:watch` | Run unit tests in watch mode |
+| `npm run test:cov` | Run unit tests with coverage |
+| `npm run test:e2e` | Run end-to-end tests |
+| `npm run db:seed` | Compile and run the seed script |
+| `npm run db:setup` | Generate the Prisma client, apply migrations, then seed |
+| `npm run prisma:generate` | Generate the Prisma client |
+| `npm run prisma:validate` | Validate `prisma/schema.prisma` |
+| `npm run prisma:format` | Format `prisma/schema.prisma` |
+| `npm run prisma:migrate` | Create and apply a migration in development |
+| `npm run prisma:deploy` | Apply committed migrations |
+| `npm run prisma:studio` | Open Prisma Studio |
 
-Build and start the app and database:
+## Database workflow
+
+The Prisma schema lives in `prisma/schema.prisma`. Prisma 7 reads its configuration from `prisma7.config.ts`, which loads `.env` automatically.
+
+First-time setup:
 
 ```bash
-$ docker compose up --build
+npm install
+npm run db:setup
 ```
 
-The development service:
-
-- uses the `builder` stage, so dev dependencies and the Prisma CLI are available
-- applies existing migrations with `prisma migrate deploy` before starting Nest
-- watches for file changes through the bind mount
-- serves the API at `http://localhost:3000`
-- serves Swagger at `http://localhost:3000/api`
-
-Useful commands:
+After changing the schema, create and apply a migration:
 
 ```bash
-# Run in the background
-$ docker compose up -d --build
+npm run prisma:migrate -- --name add_my_change
+```
+
+This also regenerates the Prisma client. Commit the generated migration files under `prisma/migrations/`.
+
+Other useful commands:
+
+```bash
+# Regenerate the client after pulling schema changes
+npm run prisma:generate
+
+# Apply existing migrations without creating a new one
+npm run prisma:deploy
+
+# Browse and edit data
+npm run prisma:studio
+
+# Validate the schema
+npm run prisma:validate
+```
+
+The generated client is written to `src/generated/prisma` and is **not committed**. Run `npm run prisma:generate` after a fresh clone, after pulling schema changes, or whenever the client appears stale.
+
+To wipe local data and start over:
+
+```bash
+# Host database: reset the schema and re-run seeds
+npx prisma migrate reset
+npm run db:seed
+
+# Docker database: remove the volume, then start again
+docker compose down -v
+docker compose up --build
+```
+
+## Seed data
+
+`npm run db:seed` populates the database with demo users, forms, questions, responses, and an analysis record. It is safe to re-run: seeded forms and responses are replaced, and demo users are kept up to date. See [`src/seed.ts`](src/seed.ts) for the exact data.
+
+## API endpoints
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | Welcome message |
+| `GET` | `/health` | Application uptime and status |
+| `GET` | `/health/db` | Verifies the database connection |
+| `GET` | `/api` | Swagger UI |
+| `GET` | `/swagger/json` | OpenAPI document |
+
+The feature modules (`auth`, `users`, `forms`, `questions`, `responses`, `exports`, `projects`, `analysis`) are currently placeholders. Add controllers and services there as the API is built out.
+
+## Project structure
+
+```text
+prisma/
+  schema.prisma          # Database models
+  migrations/            # Committed migration history
+src/
+  main.ts                # Bootstrap and Swagger setup
+  app.module.ts          # Root module
+  app.controller.ts      # Root, health, and database health endpoints
+  prisma/                # Global Prisma module and service
+  auth/                  # Feature modules (placeholders)
+  users/
+  forms/
+  questions/
+  responses/
+  exports/
+  projects/
+  analysis/
+  seed.ts                # Demo data seed script
+  model/                 # FastAPI ML service skeleton
+test/                    # End-to-end tests
+```
+
+## Testing
+
+```bash
+# Unit tests
+npm test
+
+# Watch mode
+npm run test:watch
+
+# Coverage
+npm run test:cov
+
+# End-to-end tests
+npm run test:e2e
+```
+
+Make sure `.env` exists before running the app or tests that boot `AppModule`.
+
+## Docker
+
+The project includes a multi-stage `Dockerfile` and a `docker-compose.yml` for local development.
+
+| Service | Purpose | Image / target |
+| --- | --- | --- |
+| `db` | PostgreSQL 16 | `postgres:16-alpine` |
+| `app` | Development server with hot reload | `builder` stage |
+
+### Development commands
+
+```bash
+# Start in the foreground and rebuild
+docker compose up --build
+
+# Start in the background
+docker compose up -d --build
 
 # Follow application logs
-$ docker compose logs -f app
+docker compose logs -f app
 
 # Open a shell in the app container
-$ docker compose exec app sh
+docker compose exec app sh
 
-# Apply existing migrations manually
-$ docker compose exec app npx prisma migrate deploy
+# Seed demo data
+docker compose exec app npm run db:seed
 
-# Create a new migration after changing prisma/schema.prisma
-$ docker compose exec app npx prisma migrate dev --name <migration-name>
+# Create a migration after changing the schema
+docker compose exec app npm run prisma:migrate -- --name add_my_change
 
 # Regenerate the Prisma client
-$ docker compose exec app npx prisma generate
+docker compose exec app npm run prisma:generate
 
-# Run the test suite
-$ docker compose exec app npm test
+# Run tests inside the container
+docker compose exec app npm test
+
+# Stop the stack, keeping database data
+docker compose down
+
+# Stop the stack and delete all local database data
+docker compose down -v
 ```
 
-Migrations created in the container are written to the host through the bind mount, so they can be committed normally.
-
-Stop the stack:
-
-```bash
-# Keep the database volume
-$ docker compose down
-
-# Remove containers and the database volume (deletes all local data)
-$ docker compose down -v
-```
+Migrations created inside the container are written to the host through the bind mount, so they can be committed normally.
 
 ### Production image
 
-The production image is the deployment artifact. Build it with:
+Build the production image with:
 
 ```bash
-$ docker build --target production -t pulse-server:prod .
+docker build --target production -t pulse-server:prod .
 ```
 
-It installs only production dependencies, copies the compiled `dist` output, and runs as a non-root user. It does not include the Prisma CLI and does not run migrations automatically.
+The production image installs only production dependencies, copies the compiled `dist/` output, and runs as a non-root user. It does not include the Prisma CLI and does not run migrations automatically.
 
-To smoke-test the production image locally against a reachable database:
+To smoke-test it against a reachable database:
 
 ```bash
-$ docker run --rm -p 3000:3000 \
-    --env-file .env \
-    -e DATABASE_URL=postgresql://user:password@host:5432/dbname \
-    pulse-server:prod
+docker run --rm -p 3000:3000 \
+  --env-file .env \
+  -e DATABASE_URL=postgresql://user:password@host:5432/dbname \
+  pulse-server:prod
 ```
 
-Replace `DATABASE_URL` with a connection string that is reachable from the container.
-
-### Migrations in deployment
-
-Apply migrations before rolling out a new image, from CI or your platform's release command:
+Migrations must be applied before deploying a new image, from CI or your platform's release command:
 
 ```bash
-$ npm ci
-$ npx prisma migrate deploy
+npm ci
+npx prisma migrate deploy
 ```
 
-Run this with the production `DATABASE_URL` set. It uses the committed files in `prisma/migrations`. Because the production image does not contain the Prisma CLI, migrations must run outside the running application container. Run them before the new version starts and keep migrations backward-compatible while old and new instances overlap.
+Run this with the production `DATABASE_URL` set. Keep migrations backward-compatible while old and new instances overlap.
 
-### How the image is built
+## ML service
 
-The `Dockerfile` has two stages:
+The FastAPI skeleton for the Pulse ML service lives in [`src/model/`](src/model/README.md). It is separate from the NestJS API and is not started by `docker compose`.
 
-1. **`builder`** installs all dependencies, copies `src` and the Prisma files, runs `prisma generate`, and then runs `npm run build`. Generation must happen before the build because `PrismaService` imports the generated client from `src/generated/prisma`.
-2. **`production`** installs only production dependencies and copies the compiled `dist` directory from the builder. The generated Prisma client is already compiled into `dist/generated/prisma`.
+## Troubleshooting
 
-`src/generated/prisma` is excluded in `.dockerignore` so the client is always generated fresh inside the image instead of being copied from the host.
-
-### Common issues
-
-- **Port already in use**: change `PORT` or `POSTGRES_PORT` in `.env`, then recreate the stack with `docker compose up -d --force-recreate`.
-- **Dependencies changed**: rebuild the image with `docker compose up --build`.
-- **Prisma client is stale**: run `docker compose exec app npx prisma generate`, or recreate the app container.
-- **Database schema is out of date**: run `docker compose exec app npx prisma migrate deploy`.
-- **Start from a clean database**: run `docker compose down -v` and start the stack again.
-- **`.env` missing**: Compose fails because services reference it with `env_file`; copy `.env.example` to `.env`.
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+- **`.env` is missing:** copy it with `cp .env.example .env`. Compose and Prisma both read it.
+- **Port already in use:** change `PORT` or `POSTGRES_PORT` in `.env`, then recreate the stack with `docker compose up -d --force-recreate`.
+- **Host app cannot connect to the database:** confirm `docker compose ps` shows `db` as healthy, and that `DATABASE_URL` uses `localhost`, not `db`.
+- **Database name mismatch:** Postgres only creates `POSTGRES_DB` when the data volume is first initialized. If you change it later, run `docker compose down -v` (deletes local data) or create the database manually.
+- **Prisma client is stale or missing:** run `npm run prisma:generate` on the host, or `docker compose exec app npm run prisma:generate` in Docker.
+- **Schema is out of date:** run `npm run prisma:deploy` (host) or `docker compose exec app npx prisma migrate deploy` (Docker).
+- **Dependencies changed:** run `npm install` on the host, or rebuild with `docker compose up --build`.
+- **Start from a clean database:** run `docker compose down -v` and start the stack again.
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+This project is private and unlicensed.
