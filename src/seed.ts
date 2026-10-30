@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   FormStatus,
@@ -8,6 +9,8 @@ import {
   QuestionType,
   Role,
 } from './generated/prisma/client';
+
+const DEMO_PASSWORD = 'Password123!';
 
 const seedUuid = (value: number): string =>
   `00000000-0000-4000-8000-${value.toString().padStart(12, '0')}`;
@@ -273,6 +276,7 @@ const responses: SeedResponse[] = [
 
 async function seed(prisma: PrismaClient) {
   const formIds = forms.map((form) => form.id);
+  const passwordHash = await argon2.hash(DEMO_PASSWORD);
 
   await prisma.$transaction(async (tx) => {
     await tx.analysis.deleteMany({ where: { formId: { in: formIds } } });
@@ -288,12 +292,13 @@ async function seed(prisma: PrismaClient) {
     for (const user of users) {
       const seededUser = await tx.user.upsert({
         where: { email: user.email },
-        update: { name: user.name, role: user.role },
+        update: { name: user.name, role: user.role, passwordHash },
         create: {
           id: user.id,
           name: user.name,
           email: user.email,
           role: user.role,
+          passwordHash,
         },
       });
       usersByEmail.set(user.email, seededUser);
@@ -393,6 +398,7 @@ async function seed(prisma: PrismaClient) {
   console.log(
     `Seeded ${userCount} users, ${formCount} forms, ${questionCount} questions, ${responseCount} responses, and ${answerCount} answers.`,
   );
+  console.log(`Demo user password: ${DEMO_PASSWORD}`);
 }
 
 async function main() {
