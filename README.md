@@ -209,9 +209,9 @@ All demo users use the password `Password123!`. Demo accounts:
 | `POST` | `/api/v1/users` | Create a user (`ADMIN` only) |
 | `GET` | `/api/v1/users` | List users with pagination (`ADMIN` only) |
 | `GET` | `/api` | Swagger UI |
-| `GET` | `/swagger/json` | OpenAPI document |
+| `GET` | `/api-json` | OpenAPI document |
 
-Authentication is enforced globally. Routes are protected by default; only handlers marked with `@Public()` (the root and health endpoints plus `POST /auth/login`) are open. Role-restricted handlers use `@Roles(...)` with the `ADMIN`, `CREATOR`, or `RESPONDENT` roles internally. API requests and responses use lowercase role names: `admin`, `creator`, and `respondent`. There is no public signup: an `ADMIN` creates users through `POST /users`, or users are created by the seed script.
+Authentication is enforced globally. Routes are protected by default; only handlers marked with `@Public()` (the root and health endpoints plus `POST /api/v1/auth/login`) are open. Role-restricted handlers use `@Roles(...)` with the `ADMIN`, `CREATOR`, or `RESPONDENT` roles internally. API requests and responses use lowercase role names: `admin`, `creator`, and `respondent`. There is no public signup: an `ADMIN` creates users through `POST /api/v1/users`, or users are created by the seed script.
 
 Log in and call a protected endpoint:
 

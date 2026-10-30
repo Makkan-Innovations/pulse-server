@@ -28,7 +28,7 @@ async function bootstrap() {
       ].join('\n'),
     )
     .setVersion('1.0')
-    .addServer('/', 'Current host')
+    .addServer('/api/v1', 'API v1')
     .addTag('Health', 'Service and database health checks.')
     .addTag('Auth', 'Authentication and current-user endpoints.')
     .addTag('Users', 'Admin-only user management.')
@@ -39,7 +39,10 @@ async function bootstrap() {
       description: 'JWT access token returned by POST /api/v1/auth/login.',
     })
     .build();
-  const documentFactory = () => SwaggerModule.createDocument(app, config);
+  const documentFactory = () =>
+    SwaggerModule.createDocument(app, config, {
+      ignoreGlobalPrefix: true,
+    });
   SwaggerModule.setup('api', app, documentFactory, {
     jsonDocumentUrl: 'api-json',
     customSiteTitle: 'Pulse API Docs',
