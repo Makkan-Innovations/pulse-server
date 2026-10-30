@@ -40,8 +40,8 @@ docker compose exec app npm run db:seed
 Open:
 
 - API root: <http://localhost:3000>
-- Health check: <http://localhost:3000/health>
-- Database health: <http://localhost:3000/health/db>
+- Health check: <http://localhost:3000/api/v1/health>
+- Database health: <http://localhost:3000/api/v1/health/db>
 - Swagger UI: <http://localhost:3000/api>
 
 Source changes on the host are picked up through the bind mount. Changes to `package.json` or the `Dockerfile` require a rebuild with `docker compose up --build`.
@@ -96,6 +96,8 @@ Copy `.env.example` to `.env`. The file is not committed; `.env.example` is the 
 | `PORT` | `3000` | Host port exposed by the API |
 | `NODE_ENV` | `development` | Runtime environment |
 | `DATABASE_URL` | `postgresql://pulse:pulse@localhost:5432/pulse` | Connection string used by host-run tools and the app |
+| `JWT_SECRET` | `change-me-in-production` | Secret used to sign and verify access tokens |
+| `JWT_EXPIRES_IN` | `3600` | Access-token lifetime in seconds |
 | `POSTGRES_USER` | `pulse` | Database user created by the `db` service |
 | `POSTGRES_PASSWORD` | `pulse` | Database password |
 | `POSTGRES_DB` | `pulse` | Database name |
@@ -184,17 +186,75 @@ docker compose up --build
 
 `npm run db:seed` populates the database with demo users, forms, questions, responses, and an analysis record. It is safe to re-run: seeded forms and responses are replaced, and demo users are kept up to date. See [`src/seed.ts`](src/seed.ts) for the exact data.
 
+All demo users use the password `Password123!`. Demo accounts:
+
+| Email | Role |
+| --- | --- |
+| `admin@pulse.dev` | `ADMIN` |
+| `creator@pulse.dev` | `CREATOR` |
+| `jordan@pulse.dev` | `CREATOR` |
+| `riley@pulse.dev` | `RESPONDENT` |
+| `sam@pulse.dev` | `RESPONDENT` |
+| `taylor@pulse.dev` | `RESPONDENT` |
+
 ## API endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/` | Welcome message |
-| `GET` | `/health` | Application uptime and status |
-| `GET` | `/health/db` | Verifies the database connection |
+| `GET` | `/api/v1/health` | Application uptime and status |
+| `GET` | `/api/v1/health/db` | Verifies the database connection |
+| `POST` | `/api/v1/auth/login` | Exchange email and password for a JWT |
+| `GET` | `/api/v1/auth/me` | Current authenticated user |
+| `POST` | `/api/v1/users` | Create a user (`ADMIN` only) |
+| `GET` | `/api/v1/users` | List users with pagination (`ADMIN` only) |
 | `GET` | `/api` | Swagger UI |
-| `GET` | `/swagger/json` | OpenAPI document |
+| `GET` | `/api-json` | OpenAPI document |
 
-The feature modules (`auth`, `users`, `forms`, `questions`, `responses`, `exports`, `projects`, `analysis`) are currently placeholders. Add controllers and services there as the API is built out.
+Authentication is enforced globally. Routes are protected by default; only handlers marked with `@Public()` (the root and health endpoints plus `POST /api/v1/auth/login`) are open. Role-restricted handlers use `@Roles(...)` with the `ADMIN`, `CREATOR`, or `RESPONDENT` roles internally. API requests and responses use lowercase role names: `admin`, `creator`, and `respondent`. There is no public signup: an `ADMIN` creates users through `POST /api/v1/users`, or users are created by the seed script.
+
+Log in and call a protected endpoint:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@pulse.dev","password":"Password123!"}' \
+  | jq -r .data.access_token)
+
+curl http://localhost:3000/api/v1/auth/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Swagger exposes the same flow through the **Authorize** button using a bearer token.
+
+### Response envelope
+
+Every response, including the root and health endpoints, uses the same envelope. Successful responses include the HTTP status code and a message. The message defaults to the HTTP status text and can be overridden per route with `@ResponseMessage(...)`. Envelope fields use camelCase; endpoint data fields use snake_case.
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Login successful",
+  "data": {}
+}
+```
+
+Errors keep the HTTP status code and include a stable `error` label. Validation errors add a `details` array with the field-level messages.
+
+```json
+{
+  "success": false,
+  "statusCode": 400,
+  "message": "Validation failed",
+  "error": "Bad Request",
+  "details": ["email must be an email"]
+}
+```
+
+The success and error schemas are documented in Swagger. Unexpected server errors are logged and returned as a generic `500` response without leaking internal details.
+
+The remaining feature modules (`forms`, `questions`, `responses`, `exports`, `projects`, `analysis`) are placeholders. Add controllers and services there as the API is built out.
 
 ## Project structure
 
@@ -206,9 +266,10 @@ src/
   main.ts                # Bootstrap and Swagger setup
   app.module.ts          # Root module
   app.controller.ts      # Root, health, and database health endpoints
+  common/                # Response envelope, filters, decorators, and DTOs
   prisma/                # Global Prisma module and service
-  auth/                  # Feature modules (placeholders)
-  users/
+  auth/                  # JWT login, strategy, guards, and decorators
+  users/                 # ADMIN-only user management
   forms/
   questions/
   responses/
