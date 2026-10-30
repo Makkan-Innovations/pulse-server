@@ -1,11 +1,13 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiExtraModels,
   ApiForbiddenResponse,
+  ApiInternalServerErrorResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -13,17 +15,27 @@ import {
 } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
-import {
-  ApiErrorResponseDto,
-  ApiSuccessResponseDto,
-} from '../common/dto/api-response.dto';
+import { ApiErrorResponseDto } from '../common/dto/api-response.dto';
 import { Role } from '../generated/prisma/client';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import {
+  CreateUserResponseDto,
+  ListUsersResponseDto,
+  PaginatedUsersDto,
+  UserDto,
+} from './dto/user-response.dto';
 import { UsersService } from './users.service';
 
-@ApiTags('users')
+@ApiTags('Users')
 @ApiBearerAuth()
-@ApiExtraModels(ApiSuccessResponseDto, ApiErrorResponseDto)
+@ApiExtraModels(
+  ApiErrorResponseDto,
+  UserDto,
+  PaginatedUsersDto,
+  CreateUserResponseDto,
+  ListUsersResponseDto,
+)
 @Controller('users')
 @Roles(Role.ADMIN)
 export class UsersController {
@@ -31,23 +43,177 @@ export class UsersController {
 
   @Post()
   @ResponseMessage('User created successfully')
-  @ApiOperation({ summary: 'Create a user (ADMIN only)' })
-  @ApiCreatedResponse({ type: ApiSuccessResponseDto })
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiOperation({
+    summary: 'Create a user',
+    description:
+      'Admin only. There is no public signup; admins create user accounts through this endpoint.',
+    operationId: 'createUser',
+  })
+  @ApiBody({
+    type: CreateUserDto,
+    examples: {
+      creator: {
+        summary: 'Create a creator account',
+        value: {
+          name: 'Casey Creator',
+          email: 'casey@pulse.dev',
+          password: 'Password123!',
+          role: 'creator',
+        },
+      },
+    },
+  })
+  @ApiCreatedResponse({
+    type: CreateUserResponseDto,
+    description: 'User created successfully.',
+    example: {
+      success: true,
+      statusCode: 201,
+      message: 'User created successfully',
+      data: {
+        id: '00000000-0000-4000-8000-000000000010',
+        name: 'Casey Creator',
+        email: 'casey@pulse.dev',
+        role: 'creator',
+        created_at: '2026-10-30T09:15:00.000Z',
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'Request body validation failed.',
+    example: {
+      success: false,
+      statusCode: 400,
+      message: 'Validation failed',
+      error: 'Bad Request',
+      details: ['email must be an email'],
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'Missing, invalid, or expired bearer token.',
+    example: {
+      success: false,
+      statusCode: 401,
+      message: 'Unauthorized',
+      error: 'Unauthorized',
+    },
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not an admin.',
+    example: {
+      success: false,
+      statusCode: 403,
+      message: 'Insufficient role',
+      error: 'Forbidden',
+    },
+  })
+  @ApiConflictResponse({
+    type: ApiErrorResponseDto,
+    description: 'A user with this email already exists.',
+    example: {
+      success: false,
+      statusCode: 409,
+      message: 'A user with this email already exists',
+      error: 'Conflict',
+    },
+  })
+  @ApiInternalServerErrorResponse({
+    type: ApiErrorResponseDto,
+    description: 'Unexpected server error.',
+    example: {
+      success: false,
+      statusCode: 500,
+      message: 'Internal server error',
+      error: 'Internal Server Error',
+    },
+  })
   create(@Body() dto: CreateUserDto) {
     return this.usersService.create(dto);
   }
 
   @Get()
   @ResponseMessage('Users retrieved successfully')
-  @ApiOperation({ summary: 'List users (ADMIN only)' })
-  @ApiOkResponse({ type: ApiSuccessResponseDto })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
-  findAll() {
-    return this.usersService.findAll();
+  @ApiOperation({
+    summary: 'List users',
+    description:
+      'Admin only. Returns a paginated list with an optional role filter.',
+    operationId: 'listUsers',
+  })
+  @ApiOkResponse({
+    type: ListUsersResponseDto,
+    description: 'Paginated users.',
+    example: {
+      success: true,
+      statusCode: 200,
+      message: 'Users retrieved successfully',
+      data: {
+        items: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Amina Admin',
+            email: 'admin@pulse.dev',
+            role: 'admin',
+            created_at: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000002',
+            name: 'Casey Creator',
+            email: 'creator@pulse.dev',
+            role: 'creator',
+            created_at: '2026-01-02T00:00:00.000Z',
+          },
+        ],
+        page: 1,
+        limit: 20,
+        total: 6,
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'Query parameters are invalid.',
+    example: {
+      success: false,
+      statusCode: 400,
+      message: 'Validation failed',
+      error: 'Bad Request',
+      details: ['limit must not be greater than 100'],
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'Missing, invalid, or expired bearer token.',
+    example: {
+      success: false,
+      statusCode: 401,
+      message: 'Unauthorized',
+      error: 'Unauthorized',
+    },
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not an admin.',
+    example: {
+      success: false,
+      statusCode: 403,
+      message: 'Insufficient role',
+      error: 'Forbidden',
+    },
+  })
+  @ApiInternalServerErrorResponse({
+    type: ApiErrorResponseDto,
+    description: 'Unexpected server error.',
+    example: {
+      success: false,
+      statusCode: 500,
+      message: 'Internal server error',
+      error: 'Internal Server Error',
+    },
+  })
+  findAll(@Query() query: ListUsersQueryDto) {
+    return this.usersService.findAll(query);
   }
 }

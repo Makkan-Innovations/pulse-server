@@ -2,18 +2,12 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
-import type { SafeUser } from '../users/user-select';
-import { safeUserSelect } from '../users/user-select';
+import { toApiUser } from '../users/user.mapper';
+import { safeUserSelect, type SafeUser } from '../users/user-select';
+import type { AuthTokensDto } from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
 import type { JwtPayload } from './interfaces/authenticated-user.interface';
 import { PasswordService } from './password.service';
-
-export interface LoginResult {
-  accessToken: string;
-  tokenType: 'Bearer';
-  expiresIn: number;
-  user: SafeUser;
-}
 
 @Injectable()
 export class AuthService {
@@ -24,7 +18,7 @@ export class AuthService {
     private readonly passwordService: PasswordService,
   ) {}
 
-  async login(dto: LoginDto): Promise<LoginResult> {
+  async login(dto: LoginDto): Promise<AuthTokensDto> {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
       where: { email },
@@ -60,10 +54,9 @@ export class AuthService {
     };
 
     return {
-      accessToken: await this.jwtService.signAsync(payload),
-      tokenType: 'Bearer',
-      expiresIn: this.getExpiresInSeconds(),
-      user: safeUser,
+      access_token: await this.jwtService.signAsync(payload),
+      expires_in: this.getExpiresInSeconds(),
+      user: toApiUser(safeUser),
     };
   }
 

@@ -68,15 +68,14 @@ describe('AuthService', () => {
       role: user.role,
     });
     expect(result).toEqual({
-      accessToken: 'signed-token',
-      tokenType: 'Bearer',
-      expiresIn: 3600,
+      access_token: 'signed-token',
+      expires_in: 3600,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        createdAt: user.createdAt,
+        role: 'admin',
+        created_at: '2026-01-01T00:00:00.000Z',
       },
     });
     expect(result.user).not.toHaveProperty('passwordHash');

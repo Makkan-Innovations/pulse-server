@@ -1,37 +1,52 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-export class ApiSuccessResponseDto<T = unknown> {
-  @ApiProperty({ example: true })
+export class ApiSuccessEnvelopeDto {
+  @ApiProperty({
+    description: 'Whether the request succeeded.',
+    example: true,
+  })
   success: boolean;
 
-  @ApiProperty({ example: 200 })
+  @ApiProperty({
+    description: 'HTTP status code returned by the API.',
+    example: 200,
+  })
   statusCode: number;
 
-  @ApiProperty({ example: 'OK' })
-  message: string;
-
   @ApiProperty({
-    description: 'Endpoint-specific response payload',
-    type: Object,
+    description: 'Human-readable result message.',
+    example: 'OK',
   })
-  data: T;
+  message: string;
 }
 
 export class ApiErrorResponseDto {
-  @ApiProperty({ example: false })
+  @ApiProperty({
+    description: 'Whether the request succeeded.',
+    example: false,
+  })
   success: boolean;
 
-  @ApiProperty({ example: 400 })
+  @ApiProperty({
+    description: 'HTTP status code returned by the API.',
+    example: 400,
+  })
   statusCode: number;
 
-  @ApiProperty({ example: 'Validation failed' })
+  @ApiProperty({
+    description: 'Human-readable error message.',
+    example: 'Validation failed',
+  })
   message: string;
 
-  @ApiProperty({ example: 'Bad Request' })
+  @ApiProperty({
+    description: 'Stable error label.',
+    example: 'Bad Request',
+  })
   error: string;
 
-  @ApiProperty({
-    required: false,
+  @ApiPropertyOptional({
+    description: 'Field-level validation messages.',
     type: [String],
     example: ['email must be an email'],
   })

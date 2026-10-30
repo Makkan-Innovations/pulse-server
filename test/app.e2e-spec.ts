@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, RequestMethod } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
@@ -13,6 +13,9 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api/v1', {
+      exclude: [{ path: '/', method: RequestMethod.GET }],
+    });
     await app.init();
   });
 
@@ -27,9 +30,22 @@ describe('AppController (e2e)', () => {
     });
   });
 
+  it('/api/v1/health (GET) returns the health envelope', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      success: true,
+      statusCode: 200,
+      message: 'OK',
+      data: { status: 'ok' },
+    });
+  });
+
   it('returns an error envelope for unknown routes', async () => {
     const response = await request(app.getHttpServer())
-      .get('/does-not-exist')
+      .get('/api/v1/does-not-exist')
       .expect(404);
 
     expect(response.body).toMatchObject({
@@ -42,7 +58,7 @@ describe('AppController (e2e)', () => {
 
   it('returns a validation error envelope', async () => {
     const response = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: 'not-an-email', password: 'short' })
       .expect(400);
 

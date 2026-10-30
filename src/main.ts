@@ -1,3 +1,4 @@
+import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
@@ -5,15 +6,49 @@ import { AppModule } from './app.module.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  app.setGlobalPrefix('api/v1', {
+    exclude: [{ path: '/', method: RequestMethod.GET }],
+  });
+
   const config = new DocumentBuilder()
     .setTitle('Pulse API')
-    .setDescription('Makkan Engineering Backend ')
+    .setDescription(
+      [
+        'Pulse is Makkan Innovation’s internal forms and feedback platform.',
+        '',
+        '## Conventions',
+        '- All routes are prefixed with `/api/v1`.',
+        '- Responses use a standard envelope: `success`, `statusCode`, `message`, and either `data` or `error`.',
+        '- Envelope fields are camelCase; resource fields inside `data` are snake_case.',
+        '- Roles are lowercase at the API boundary: `admin`, `creator`, `respondent`.',
+        '',
+        '## Authentication',
+        'Call `POST /api/v1/auth/login` with an email and password to receive a JWT.',
+        'Send it as `Authorization: Bearer <access_token>` on protected endpoints.',
+      ].join('\n'),
+    )
     .setVersion('1.0')
-    .addBearerAuth()
+    .addServer('/', 'Current host')
+    .addTag('Health', 'Service and database health checks.')
+    .addTag('Auth', 'Authentication and current-user endpoints.')
+    .addTag('Users', 'Admin-only user management.')
+    .addBearerAuth({
+      type: 'http',
+      scheme: 'bearer',
+      bearerFormat: 'JWT',
+      description: 'JWT access token returned by POST /api/v1/auth/login.',
+    })
     .build();
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, documentFactory, {
-  jsonDocumentUrl: 'swagger/json',
+    jsonDocumentUrl: 'api-json',
+    customSiteTitle: 'Pulse API Docs',
+    swaggerOptions: {
+      persistAuthorization: true,
+      displayRequestDuration: true,
+      docExpansion: 'list',
+      filter: true,
+    },
   });
 
   await app.listen(process.env.PORT ?? 3000);
