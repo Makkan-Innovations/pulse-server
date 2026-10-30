@@ -40,8 +40,8 @@ docker compose exec app npm run db:seed
 Open:
 
 - API root: <http://localhost:3000>
-- Health check: <http://localhost:3000/health>
-- Database health: <http://localhost:3000/health/db>
+- Health check: <http://localhost:3000/api/v1/health>
+- Database health: <http://localhost:3000/api/v1/health/db>
 - Swagger UI: <http://localhost:3000/api>
 
 Source changes on the host are picked up through the bind mount. Changes to `package.json` or the `Dockerfile` require a rebuild with `docker compose up --build`.
@@ -202,26 +202,26 @@ All demo users use the password `Password123!`. Demo accounts:
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/` | Welcome message |
-| `GET` | `/health` | Application uptime and status |
-| `GET` | `/health/db` | Verifies the database connection |
-| `POST` | `/auth/login` | Exchange email and password for a JWT |
-| `GET` | `/auth/me` | Current authenticated user |
-| `POST` | `/users` | Create a user (`ADMIN` only) |
-| `GET` | `/users` | List users (`ADMIN` only) |
+| `GET` | `/api/v1/health` | Application uptime and status |
+| `GET` | `/api/v1/health/db` | Verifies the database connection |
+| `POST` | `/api/v1/auth/login` | Exchange email and password for a JWT |
+| `GET` | `/api/v1/auth/me` | Current authenticated user |
+| `POST` | `/api/v1/users` | Create a user (`ADMIN` only) |
+| `GET` | `/api/v1/users` | List users with pagination (`ADMIN` only) |
 | `GET` | `/api` | Swagger UI |
 | `GET` | `/swagger/json` | OpenAPI document |
 
-Authentication is enforced globally. Routes are protected by default; only handlers marked with `@Public()` (the root and health endpoints plus `POST /auth/login`) are open. Role-restricted handlers use `@Roles(...)` with the `ADMIN`, `CREATOR`, or `RESPONDENT` roles. There is no public signup: an `ADMIN` creates users through `POST /users`, or users are created by the seed script.
+Authentication is enforced globally. Routes are protected by default; only handlers marked with `@Public()` (the root and health endpoints plus `POST /auth/login`) are open. Role-restricted handlers use `@Roles(...)` with the `ADMIN`, `CREATOR`, or `RESPONDENT` roles internally. API requests and responses use lowercase role names: `admin`, `creator`, and `respondent`. There is no public signup: an `ADMIN` creates users through `POST /users`, or users are created by the seed script.
 
 Log in and call a protected endpoint:
 
 ```bash
-TOKEN=$(curl -s -X POST http://localhost:3000/auth/login \
+TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"admin@pulse.dev","password":"Password123!"}' \
-  | jq -r .data.accessToken)
+  | jq -r .data.access_token)
 
-curl http://localhost:3000/auth/me \
+curl http://localhost:3000/api/v1/auth/me \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -229,7 +229,7 @@ Swagger exposes the same flow through the **Authorize** button using a bearer to
 
 ### Response envelope
 
-Every response, including the root and health endpoints, uses the same envelope. Successful responses include the HTTP status code and a message. The message defaults to the HTTP status text and can be overridden per route with `@ResponseMessage(...)`.
+Every response, including the root and health endpoints, uses the same envelope. Successful responses include the HTTP status code and a message. The message defaults to the HTTP status text and can be overridden per route with `@ResponseMessage(...)`. Envelope fields use camelCase; endpoint data fields use snake_case.
 
 ```json
 {
