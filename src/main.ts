@@ -1,15 +1,15 @@
-import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
+import { RequestMethod } from '@nestjs/common';
+
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-
   app.setGlobalPrefix('api/v1', {
-    exclude: [{ path: '/', method: RequestMethod.GET }],
-  });
+      exclude: [{ path: '/', method: RequestMethod.GET }],
+    });
 
   const config = new DocumentBuilder()
     .setTitle('Pulse API')
@@ -40,10 +40,12 @@ async function bootstrap() {
       description: 'JWT access token returned by POST /api/v1/auth/login.',
     })
     .build();
+
   const documentFactory = () =>
-    SwaggerModule.createDocument(app, config, {
-      ignoreGlobalPrefix: true,
-    });
+      SwaggerModule.createDocument(app, config, {
+        ignoreGlobalPrefix: true,
+      });
+
   SwaggerModule.setup('api', app, documentFactory, {
     jsonDocumentUrl: 'api-json',
     customSiteTitle: 'Pulse API Docs',
