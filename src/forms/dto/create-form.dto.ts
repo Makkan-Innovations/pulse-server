@@ -1,23 +1,40 @@
-import { IsEnum, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength,  } from 'class-validator';
-import { FormType } from '../../generated/prisma/client';
-
+import { IsEnum, IsObject, IsOptional, IsString, Matches, MaxLength, MinLength, } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { FormType, Prisma } from '../../generated/prisma/client';
 
 export class CreateFormDto {
+  @ApiProperty({
+    description: 'Form title. Must contain at least one non-whitespace character.',
+    example: 'Customer Feedback Survey',
+    maxLength: 255,
+  })
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
+  @Matches(/\S/)
   title: string;
 
+  @ApiPropertyOptional({
+    description: 'Optional description shown to people filling in the form.',
+    example: 'Tell us how we are doing.',
+  })
   @IsOptional()
   @IsString()
   description?: string;
 
+  @ApiProperty({
+    description: 'The kind of form to create.',
+    enum: FormType,
+    example: FormType.FEEDBACK,
+  })
   @IsEnum(FormType)
   type: FormType;
 
+  @ApiPropertyOptional({
+    description: 'Optional JSON settings for this form.',
+    example: { allowAnonymous: true, thankYouMessage: 'Thanks for your feedback!' },
+  })
   @IsOptional()
   @IsObject()
-  settings?: Record<string, unknown>; // unknown seems more appropriate than any
-
-  @IsUUID()
-  ownerId: string;
+  settings?: Prisma.InputJsonObject;
 }
