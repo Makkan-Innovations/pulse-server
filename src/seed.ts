@@ -380,7 +380,7 @@ async function seed(prisma: PrismaClient) {
         },
       });
     }
-  });
+  }, { timeout: 30_000 });
 
   const [userCount, formCount, questionCount, responseCount, answerCount] =
     await Promise.all([
