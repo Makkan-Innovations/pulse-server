@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException, } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { Prisma, type FormStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateFormDto } from './dto/create-form.dto';
@@ -124,10 +125,13 @@ export class FormsService {
     isAdmin: boolean,
     nextStatus: FormStatus,
   ) {
+    if (nextStatus === 'PUBLISHED') {
+      return this.publish(id, ownerId, isAdmin);
+    }
+
     const form = await this.findOne(id, ownerId, isAdmin);
     const validTransition =
-      (form.status === 'DRAFT' && nextStatus === 'PUBLISHED') ||
-      (form.status === 'PUBLISHED' && nextStatus === 'CLOSED');
+      form.status === 'PUBLISHED' && nextStatus === 'CLOSED';
 
     if (!validTransition) {
       throw new BadRequestException(
@@ -139,6 +143,71 @@ export class FormsService {
       where: { id: form.id },
       data: { status: nextStatus },
     });
+  }
+
+  async publish(id: string, ownerId: string, isAdmin: boolean) {
+    const form = await this.findOne(id, ownerId, isAdmin);
+
+    if (form.status === 'CLOSED') {
+      throw new BadRequestException('A closed form cannot be published');
+    }
+
+    if (form.status === 'PUBLISHED' && form.slug) {
+      return this.publishResult(form.id, form.slug);
+    }
+
+    const updated = await this.prisma.form.update({
+      where: { id: form.id },
+      data: {
+        status: 'PUBLISHED',
+        slug: form.slug ?? randomBytes(12).toString('base64url'),
+      },
+      select: { id: true, slug: true, status: true },
+    });
+
+    return this.publishResult(updated.id, updated.slug!);
+  }
+
+  private publishResult(id: string, slug: string) {
+    return {
+      id,
+      status: 'PUBLISHED' as const,
+      slug,
+      sharePath: `/api/v1/forms/share/${slug}`,
+    };
+  }
+
+  async findPublishedBySlug(slug: string) {
+    const form = await this.prisma.form.findFirst({
+      where: { slug, status: 'PUBLISHED', deletedAt: null },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        type: true,
+        status: true,
+        settings: true,
+        version: true,
+        questions: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            type: true,
+            label: true,
+            helpText: true,
+            required: true,
+            config: true,
+            position: true,
+          },
+        },
+      },
+    });
+
+    if (!form) {
+      throw new NotFoundException('Published form not found');
+    }
+
+    return form;
   }
 
   private asSettingsObject(value: Prisma.JsonValue): Prisma.InputJsonObject {

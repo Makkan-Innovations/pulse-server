@@ -70,6 +70,7 @@ model Form {
   description String?
   type        FormType
   status      FormStatus @default(DRAFT)
+  slug        String?    @unique @map("share_slug")
   settings    Json       @default("{}")
   version     Int        @default(1)
 
