@@ -1,18 +1,7 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post,} from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiBearerAuth,
-  ApiBody,
-  ApiCreatedResponse,
-  ApiExtraModels,
-  ApiForbiddenResponse,
-  ApiInternalServerErrorResponse,
-  ApiNotFoundResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, } from '@nestjs/common';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiExtraModels, ApiForbiddenResponse, 
+          ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation,
+           ApiTags, ApiUnauthorizedResponse, } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ApiErrorResponseDto } from '../common/dto/api-response.dto';
@@ -342,5 +331,38 @@ export class FormsController {
       user.role === Role.ADMIN,
       dto.status,
     );
+  }
+
+  @Post(':id/publish')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Publish a form and create its share slug',
+    description: 'Publishes a draft form. Repeated calls keep the same slug.',
+  })
+  @ApiOkResponse({
+    description: 'Form published. Use the slug with GET /forms/share/{slug}.',
+    schema: {
+      example: successExample(200, 'OK', {
+        id: formExample.id,
+        status: 'PUBLISHED',
+        slug: 'L6uXf9vQ2mN3cKpR',
+      }),
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'A closed form cannot be published.',
+    example: errorExample(400, 'A closed form cannot be published', 'Bad Request'),
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description: 'The form does not exist or is not available to this user.',
+    example: errorExample(404, 'Form not found', 'Not Found'),
+  })
+  publish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.formsService.publish(id, user.id, user.role === Role.ADMIN);
   }
 }
