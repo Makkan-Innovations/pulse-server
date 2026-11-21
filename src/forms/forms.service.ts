@@ -125,18 +125,27 @@ export class FormsService {
     isAdmin: boolean,
     nextStatus: FormStatus,
   ) {
-    if (nextStatus === 'PUBLISHED') {
-      return this.publish(id, ownerId, isAdmin);
-    }
-
     const form = await this.findOne(id, ownerId, isAdmin);
     const validTransition =
-      form.status === 'PUBLISHED' && nextStatus === 'CLOSED';
+      (form.status === 'DRAFT' && nextStatus === 'PUBLISHED') ||
+      (form.status === 'PUBLISHED' && nextStatus === 'CLOSED') ||
+      (form.status === 'CLOSED' && nextStatus === 'PUBLISHED');
 
     if (!validTransition) {
       throw new BadRequestException(
         `Cannot change form status from ${form.status} to ${nextStatus}`,
       );
+    }
+
+    if (form.status === 'CLOSED' && nextStatus === 'PUBLISHED') {
+      return this.prisma.form.update({
+        where: { id: form.id },
+        data: { status: nextStatus },
+      });
+    }
+
+    if (nextStatus === 'PUBLISHED') {
+      return this.publish(id, ownerId, isAdmin);
     }
 
     return this.prisma.form.update({

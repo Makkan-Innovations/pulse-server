@@ -271,7 +271,7 @@ export class FormsController {
   @Patch(':id/status')
   @ApiOperation({
     summary: 'Change a form status',
-    description: 'Allowed transitions are DRAFT to PUBLISHED and PUBLISHED to CLOSED.',
+    description: 'Allowed transitions are DRAFT to PUBLISHED, PUBLISHED to CLOSED, and CLOSED to PUBLISHED.',
   })
   @ApiBody({
     type: UpdateFormStatusDto,
