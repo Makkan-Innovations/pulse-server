@@ -39,6 +39,16 @@ const error = (statusCode: number, message: string, label: string) => ({
 @ApiTags('Questions')
 @ApiBearerAuth()
 @ApiExtraModels(ApiErrorResponseDto)
+@ApiUnauthorizedResponse({
+  type: ApiErrorResponseDto,
+  description: 'The bearer token is missing, invalid, or expired.',
+  example: error(401, 'Unauthorized', 'Unauthorized'),
+})
+@ApiForbiddenResponse({
+  type: ApiErrorResponseDto,
+  description: 'The user is not an admin or creator.',
+  example: error(403, 'Insufficient role', 'Forbidden'),
+})
 @Controller('forms/:formId/questions')
 @Roles(Role.ADMIN, Role.CREATOR)
 export class QuestionsController {
@@ -83,16 +93,6 @@ export class QuestionsController {
     description: 'The question fields or config are invalid, or the form already has responses.',
     example: error(400, 'config.min must be less than config.max', 'Bad Request'),
   })
-  @ApiUnauthorizedResponse({
-    type: ApiErrorResponseDto,
-    description: 'The bearer token is missing, invalid, or expired.',
-    example: error(401, 'Unauthorized', 'Unauthorized'),
-  })
-  @ApiForbiddenResponse({
-    type: ApiErrorResponseDto,
-    description: 'The user is not an admin or creator.',
-    example: error(403, 'Insufficient role', 'Forbidden'),
-  })
   @ApiNotFoundResponse({
     type: ApiErrorResponseDto,
     description: 'The form does not exist or is not available to this user.',
@@ -112,8 +112,6 @@ export class QuestionsController {
     description: 'Questions ordered by position.',
     schema: { example: success(200, [questionExample]) },
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   findAll(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -141,8 +139,6 @@ export class QuestionsController {
       'Bad Request',
     ),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   reorder(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -164,8 +160,6 @@ export class QuestionsController {
     description: 'The fields or config are invalid, or the form already has responses.',
     example: error(400, 'config.maxLength must be a positive integer', 'Bad Request'),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   update(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -197,8 +191,6 @@ export class QuestionsController {
       'Bad Request',
     ),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   remove(
     @Param('formId', ParseUUIDPipe) formId: string,
