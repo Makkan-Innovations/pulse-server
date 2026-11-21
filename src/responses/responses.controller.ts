@@ -61,15 +61,38 @@ export class ResponsesController {
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
-    description: 'The form is not published or one or more answers are invalid.',
-    example: {
-      success: false,
-      statusCode: 400,
-      message: 'Validation failed',
-      error: 'Bad Request',
-      details: [
-        'Question 00000000-0000-4000-8000-000000000102 (Sprint rating): must be between 1 and 5',
-      ],
+    description: 'The form is closed, past its deadline, unpublished, or one or more answers are invalid.',
+    examples: {
+      closed: {
+        summary: 'Form is closed',
+        value: {
+          success: false,
+          statusCode: 400,
+          message: 'This form is closed and no longer accepts responses',
+          error: 'Bad Request',
+        },
+      },
+      expiredDeadline: {
+        summary: 'Form deadline has passed',
+        value: {
+          success: false,
+          statusCode: 400,
+          message: 'The deadline for this form has passed',
+          error: 'Bad Request',
+        },
+      },
+      invalidAnswer: {
+        summary: 'An answer is outside the configured range',
+        value: {
+          success: false,
+          statusCode: 400,
+          message: 'Validation failed',
+          error: 'Bad Request',
+          details: [
+            'Question 00000000-0000-4000-8000-000000000102 (Sprint rating): must be between 1 and 5',
+          ],
+        },
+      },
     },
   })
   @ApiNotFoundResponse({
