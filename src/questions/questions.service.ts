@@ -10,7 +10,7 @@ export class QuestionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(formId: string, userId: string, role: Role, dto: CreateQuestionDto) {
-    await this.ensureFormAccess(formId, userId, role);
+    await this.ensureFormAccess(formId, userId, role, true);
     const aggregate = await this.prisma.question.aggregate({
       where: { formId },
       _max: { position: true },
@@ -44,7 +44,7 @@ export class QuestionsService {
     role: Role,
     dto: UpdateQuestionDto,
   ) {
-    await this.ensureFormAccess(formId, userId, role);
+    await this.ensureFormAccess(formId, userId, role, true);
     const question = await this.prisma.question.findFirst({
       where: { id: questionId, formId },
     });
@@ -79,20 +79,13 @@ export class QuestionsService {
     userId: string,
     role: Role,
   ) {
-    await this.ensureFormAccess(formId, userId, role);
+    await this.ensureFormAccess(formId, userId, role, true);
     const question = await this.prisma.question.findFirst({
       where: { id: questionId, formId },
-      include: { _count: { select: { answers: true } } },
     });
 
     if (!question) {
       throw new NotFoundException('Question not found');
-    }
-
-    if (question._count.answers > 0) {
-      throw new BadRequestException(
-        'Cannot delete a question that has submitted answers',
-      );
     }
 
     await this.prisma.question.delete({ where: { id: question.id } });
@@ -105,7 +98,7 @@ export class QuestionsService {
     role: Role,
     dto: ReorderQuestionsDto,
   ) {
-    await this.ensureFormAccess(formId, userId, role);
+    await this.ensureFormAccess(formId, userId, role, true);
     const questions = await this.prisma.question.findMany({
       where: { formId },
       select: { id: true },
@@ -144,18 +137,29 @@ export class QuestionsService {
     });
   }
 
-  private async ensureFormAccess(formId: string, userId: string, role: Role) {
+  private async ensureFormAccess(formId: string, userId: string, role: Role, lockAfterResponse = false,) {
     const form = await this.prisma.form.findFirst({
       where: {
         id: formId,
         deletedAt: null,
         ...(role === Role.ADMIN ? {} : { ownerId: userId }),
       },
-      select: { id: true },
+      select: {
+        id: true,
+        ...(lockAfterResponse && {
+          _count: { select: { responses: true } },
+        }),
+      },
     });
 
     if (!form) {
       throw new NotFoundException('Form not found');
+    }
+
+    if (lockAfterResponse && '_count' in form && form._count.responses > 0) {
+      throw new BadRequestException(
+        'Questions cannot be changed after the first response has been submitted!!.',
+      );
     }
   }
 
