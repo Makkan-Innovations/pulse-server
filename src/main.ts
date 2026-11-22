@@ -7,6 +7,15 @@ import { RequestMethod } from '@nestjs/common';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const allowedOrigins = (
+    process.env.CORS_ORIGINS ??
+    'http://localhost:3000,https://pulse-app-sigma-one.vercel.app'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: allowedOrigins });
+
   app.setGlobalPrefix('api/v1', {
       exclude: [{ path: '/', method: RequestMethod.GET }],
     });

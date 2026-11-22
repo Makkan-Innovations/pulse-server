@@ -24,8 +24,20 @@ export class ResponsesService {
     if (!form) {
       throw new NotFoundException('Form not found');
     }
+    if (form.status === FormStatus.CLOSED) {
+      throw new BadRequestException(
+        'This form is closed and no longer accepts responses',
+      );
+    }
     if (form.status !== FormStatus.PUBLISHED) {
       throw new BadRequestException('Responses can only be submitted to published forms');
+    }
+
+    const deadline = this.getDeadline(form.settings);
+    if (deadline && deadline.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'The deadline for this form has passed',
+      );
     }
 
     const questions = form.questions as QuestionForValidation[];
@@ -196,6 +208,28 @@ export class ResponsesService {
       (typeof value === 'string' && value.trim() === '') ||
       (Array.isArray(value) && value.length === 0)
     );
+  }
+
+  private getDeadline(settings: Prisma.JsonValue): Date | undefined {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return undefined;
+    }
+
+    const deadline = (settings as Record<string, Prisma.JsonValue>).deadline;
+    if (deadline === undefined || deadline === null) {
+      return undefined;
+    }
+
+    if (typeof deadline !== 'string') {
+      throw new BadRequestException('The form has an invalid deadline setting');
+    }
+
+    const parsedDeadline = new Date(deadline);
+    if (Number.isNaN(parsedDeadline.getTime())) {
+      throw new BadRequestException('The form has an invalid deadline setting');
+    }
+
+    return parsedDeadline;
   }
 
   private asConfig(value: Prisma.JsonValue): Record<string, unknown> {
