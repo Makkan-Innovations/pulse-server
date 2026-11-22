@@ -1,14 +1,30 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { v2 as cloudinary } from 'cloudinary';
+import { createHash } from 'node:crypto';
 import { FormStatus, QuestionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ResponsesService } from './responses.service';
 
 describe('ResponsesService', () => {
   const prisma = {
+    $transaction: jest.fn(),
     form: { findFirst: jest.fn() },
     response: { create: jest.fn() },
   };
+  const transaction = {
+    $queryRaw: jest.fn(),
+    form: { findFirst: prisma.form.findFirst },
+    response: {
+      findFirst: jest.fn(),
+      create: prisma.response.create,
+    },
+  };
   const service = new ResponsesService(prisma as unknown as PrismaService);
+  const originalCloudinaryEnv = {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    apiSecret: process.env.CLOUDINARY_API_SECRET,
+  };
   const formId = '00000000-0000-4000-8000-000000000001';
   const questionIds = {
     shortText: '00000000-0000-4000-8000-000000000101',
@@ -61,6 +77,24 @@ describe('ResponsesService', () => {
     },
   ];
 
+  const fileReference = (name: string, size = 512) => {
+    const extension = name.split('.').pop()!.toLowerCase();
+    const nameHash = createHash('sha256').update(name).digest('hex');
+    const publicId = `${formId}_${questionIds.fileUpload}_${'a'.repeat(32)}_${size}_${nameHash}.${extension}`;
+    return {
+      name,
+      url: cloudinary.url(publicId, {
+        cloud_name: 'test-cloud',
+        api_secret: 'test-secret',
+        resource_type: 'raw',
+        type: 'authenticated',
+        sign_url: true,
+        secure: true,
+        version: 1731812345,
+      }),
+      size,
+    };
+  };
   const validAnswers = [
     { questionId: questionIds.shortText, value: 'Ava' },
     { questionId: questionIds.longText, value: 'Looks good' },
@@ -68,23 +102,38 @@ describe('ResponsesService', () => {
     { questionId: questionIds.rating, value: 5 },
     {
       questionId: questionIds.fileUpload,
-      value: [{ name: 'report.pdf', url: 'https://files.example/report.pdf', size: 512 }],
+      value: [fileReference('report.pdf')],
     },
   ];
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+    process.env.CLOUDINARY_API_KEY = 'test-key';
+    process.env.CLOUDINARY_API_SECRET = 'test-secret';
+    prisma.$transaction.mockImplementation((callback) => callback(transaction));
+    transaction.$queryRaw.mockResolvedValue([]);
+    transaction.response.findFirst.mockResolvedValue(null);
     prisma.form.findFirst.mockResolvedValue({
       id: formId,
       status: FormStatus.PUBLISHED,
       version: 3,
-      settings: { deadline: null },
+      settings: { deadline: null, allowAnonymous: true },
       questions,
     });
     prisma.response.create.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000201',
       answers: [],
     });
+  });
+
+  afterAll(() => {
+    if (originalCloudinaryEnv.cloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = originalCloudinaryEnv.cloudName;
+    if (originalCloudinaryEnv.apiKey === undefined) delete process.env.CLOUDINARY_API_KEY;
+    else process.env.CLOUDINARY_API_KEY = originalCloudinaryEnv.apiKey;
+    if (originalCloudinaryEnv.apiSecret === undefined) delete process.env.CLOUDINARY_API_SECRET;
+    else process.env.CLOUDINARY_API_SECRET = originalCloudinaryEnv.apiSecret;
   });
 
   it('validates and stores answers for all five question types', async () => {
@@ -94,6 +143,7 @@ describe('ResponsesService', () => {
       data: {
         formId,
         formVersion: 3,
+        respondentId: null,
         answers: { create: validAnswers },
       },
       include: { answers: true },
@@ -108,7 +158,7 @@ describe('ResponsesService', () => {
       { questionId: questionIds.rating, value: 6 },
       {
         questionId: questionIds.fileUpload,
-        value: [{ name: 'script.exe', url: 'https://files.example/script.exe', size: 10 }],
+        value: [fileReference('script.exe', 10)],
       },
     ];
 
@@ -176,7 +226,7 @@ describe('ResponsesService', () => {
       id: formId,
       status: FormStatus.DRAFT,
       version: 1,
-      settings: { deadline: null },
+      settings: { deadline: null, allowAnonymous: true },
       questions,
     });
 
@@ -190,7 +240,7 @@ describe('ResponsesService', () => {
       id: formId,
       status: FormStatus.CLOSED,
       version: 1,
-      settings: { deadline: null },
+      settings: { deadline: null, allowAnonymous: true },
       questions,
     });
 
@@ -204,7 +254,7 @@ describe('ResponsesService', () => {
       id: formId,
       status: FormStatus.PUBLISHED,
       version: 1,
-      settings: { deadline: '2000-01-01T00:00:00.000Z' },
+      settings: { deadline: '2000-01-01T00:00:00.000Z', allowAnonymous: true },
       questions,
     });
 
@@ -218,7 +268,7 @@ describe('ResponsesService', () => {
       id: formId,
       status: FormStatus.PUBLISHED,
       version: 1,
-      settings: { deadline: new Date(Date.now() + 60_000).toISOString() },
+      settings: { deadline: new Date(Date.now() + 60_000).toISOString(), allowAnonymous: true },
       questions,
     });
 

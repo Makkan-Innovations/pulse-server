@@ -1,10 +1,11 @@
-import { BadGatewayException, BadRequestException, Injectable, NotFoundException, ServiceUnavailableException, } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException, } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { v2 as cloudinary, type UploadApiOptions, type UploadApiResponse } from 'cloudinary';
 import { FormStatus, QuestionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { getResponsePolicy } from './response-policy';
 
 export type IncomingFile = {
   originalname: string;
@@ -16,7 +17,8 @@ export type IncomingFile = {
 export class ResponseFilesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async upload(formId: string, questionId: string, file: IncomingFile) { 
+  // Upload a file for a specific form and question, validating the form, question, and file properties
+  async upload(formId: string, questionId: string, file: IncomingFile, userId?: string) {
     if (!file) {
       throw new BadRequestException('Upload one file using the "file" field');
     }
@@ -40,6 +42,22 @@ export class ResponseFilesService {
     if (form.status !== FormStatus.PUBLISHED) {
       throw new BadRequestException('Files can only be uploaded to published forms');
     }
+    // Validate user identity and response submission policy based on form settings
+    const policy = getResponsePolicy(form.settings);
+    if (policy.requiresIdentity && !userId) {
+      throw new UnauthorizedException(
+        'Sign in is required to upload a file for this form',
+      );
+    } // Checking if the user has already submitted a response if one response per user is enforced
+    if (policy.oneResponse && userId) {
+      const existingResponse = await this.prisma.response.findFirst({
+        where: { formId, respondentId: userId },
+        select: { id: true },
+      });
+      if (existingResponse) {
+        throw new ConflictException('You have already submitted a response to this form');
+      }
+    }
 
     const deadline = this.getDeadline(form.settings);
     if (deadline && deadline.getTime() <= Date.now()) {
@@ -59,9 +77,11 @@ export class ResponseFilesService {
     const maxSizeMb = typeof config.maxSizeMb === 'number' ? config.maxSizeMb : 5;
     const safeName = file.originalname.replace(/\\/g, '/').split('/').pop() || '';
     const extension = extname(safeName).slice(1).toLowerCase();
-    const normalizedAllowedTypes = allowedTypes.map((type) => type.toLowerCase().replace(/^\./, ''));
+    const normalizedAllowedTypes = allowedTypes.map((type) =>
+      this.normalizeExtension(type.toLowerCase().replace(/^\./, '')),
+    );
 
-    if (!extension || !normalizedAllowedTypes.includes(extension)) {
+    if (!extension || !normalizedAllowedTypes.includes(this.normalizeExtension(extension))) {
       throw new BadRequestException(
         `File type must be one of: ${allowedTypes.join(', ')}`,
       );
@@ -72,10 +92,30 @@ export class ResponseFilesService {
     }
     if (actualSize > maxSizeMb * 1024 * 1024) {
       throw new BadRequestException(`File must be no larger than ${maxSizeMb} MB`);
+    } // Validate that the file contents match the extension using the file-type library
+    const { fileTypeFromBuffer } = await import('file-type');
+    const detectedType = await fileTypeFromBuffer(file.buffer);
+    const detectedExtension = detectedType?.ext.toLowerCase();
+    const extensionMatches =
+      this.normalizeExtension(extension) ===
+      this.normalizeExtension(detectedExtension ?? '') ||
+      (extension === 'doc' &&
+        detectedExtension === 'cfb' &&
+        file.buffer.includes(Buffer.from('WordDocument', 'utf16le')));
+    const textFileMatches =
+      !detectedType &&
+      ['txt', 'csv'].includes(extension) &&
+      this.isUtf8Text(file.buffer);
+    if (!extensionMatches && !textFileMatches) {
+      throw new BadRequestException(
+        'File contents do not match the file extension',
+      );
     }
+
     // Upload the file to Cloudinary
     this.configureCloudinary();
-    const publicId = `${formId}_${questionId}_${randomUUID()}.${extension}`;
+    const fileNameHash = createHash('sha256').update(safeName).digest('hex');
+    const publicId = `${formId}_${questionId}_${randomUUID().replace(/-/g, '')}_${actualSize}_${fileNameHash}.${extension}`;
     let uploaded: UploadApiResponse;
     try {
       uploaded = await this.uploadToCloudinary(file.buffer, {
@@ -97,7 +137,7 @@ export class ResponseFilesService {
         secure: true,
         version: uploaded.version,
       }),
-      size: uploaded.bytes,
+      size: actualSize,
     };
   }
   // Configure Cloudinary with environment variables
@@ -147,5 +187,19 @@ export class ResponseFilesService {
     return value && typeof value === 'object' && !Array.isArray(value)
       ? value as Record<string, unknown>
       : {};
+  }
+  // Normalize file extensions for comparison, treating 'jpeg' as 'jpg'
+  private normalizeExtension(extension: string): string {
+    return extension === 'jpeg' ? 'jpg' : extension;
+  }
+  // Check if a buffer contains valid UTF-8 text, returning false for binary data
+  private isUtf8Text(buffer: Buffer): boolean {
+    if (buffer.includes(0)) return false;
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

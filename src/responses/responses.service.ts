@@ -1,9 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException, } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { FormStatus, Prisma, QuestionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListResponsesQueryDto } from './dto/list-responses-query.dto';
 import { SubmitResponseDto } from './dto/submit-response.dto';
+import { getResponsePolicy } from './response-policy';
 
 type QuestionForValidation = {
   id: string;
@@ -13,68 +15,120 @@ type QuestionForValidation = {
   config: Prisma.JsonValue;
 };
 
+type QuestionSummaryAccumulator = {
+  questionId: string;
+  label: string;
+  type: QuestionType;
+  answerCount: number;
+  optionCounts: Map<string, number>;
+  ratingSum: number;
+  ratingCount: number;
+  ratingMin: number | null;
+  ratingMax: number | null;
+  fileCount: number;
+};
+
 @Injectable()
 export class ResponsesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  // Get a summary of responses for a specific form, including counts and statistics for each question
   async summary(formId: string, userId: string, isAdmin: boolean) {
     const form = await this.findManageableForm(formId, userId, isAdmin);
-    const [responseCount, answers] = await Promise.all([
-      this.prisma.response.count({ where: { formId } }),
-      this.prisma.answer.findMany({
+    const responseCountPromise = this.prisma.response.count({ where: { formId } });
+    const questionStats = form.questions.map<QuestionSummaryAccumulator>((question) => {
+      const config = this.asConfig(question.config);
+      const options = question.type === QuestionType.MULTIPLE_CHOICE
+        ? this.stringArrayConfig(config, 'options') ?? []
+        : [];
+      return {
+        questionId: question.id,
+        label: question.label,
+        type: question.type,
+        answerCount: 0,
+        optionCounts: new Map(options.map((option) => [option, 0])),
+        ratingSum: 0,
+        ratingCount: 0,
+        ratingMin: null,
+        ratingMax: null,
+        fileCount: 0,
+      };
+    });
+    const statsByQuestionId = new Map(
+      questionStats.map((stats) => [stats.questionId, stats]),
+    );
+
+    let cursorId: string | undefined;
+    while (true) {
+      const batch = await this.prisma.answer.findMany({
         where: { response: { is: { formId } } },
-        select: { questionId: true, value: true },
-      }),
-    ]);
+        select: { id: true, questionId: true, value: true },
+        orderBy: { id: 'asc' },
+        take: 500,
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      });
+      if (batch.length === 0) break;
+
+      for (const answer of batch) {
+        const stats = statsByQuestionId.get(answer.questionId);
+        if (!stats) continue;
+        stats.answerCount++;
+
+        if (stats.type === QuestionType.MULTIPLE_CHOICE && Array.isArray(answer.value)) {
+          for (const selected of answer.value) {
+            if (typeof selected === 'string' && stats.optionCounts.has(selected)) {
+              stats.optionCounts.set(selected, stats.optionCounts.get(selected)! + 1);
+            }
+          }
+        } else if (
+          stats.type === QuestionType.RATING &&
+          typeof answer.value === 'number' &&
+          Number.isFinite(answer.value)
+        ) {
+          stats.ratingSum += answer.value;
+          stats.ratingCount++;
+          stats.ratingMin = stats.ratingMin === null
+            ? answer.value
+            : Math.min(stats.ratingMin, answer.value);
+          stats.ratingMax = stats.ratingMax === null
+            ? answer.value
+            : Math.max(stats.ratingMax, answer.value);
+        } else if (stats.type === QuestionType.FILE_UPLOAD && Array.isArray(answer.value)) {
+          stats.fileCount += answer.value.length;
+        }
+      }
+
+      cursorId = batch[batch.length - 1].id;
+      if (batch.length < 500) break;
+    }
+
+    const responseCount = await responseCountPromise;
 
     return {
       formId,
       responseCount,
-      questions: form.questions.map((question) => {
-        const questionAnswers = answers.filter(
-          (answer) => answer.questionId === question.id,
-        );
-        const values = questionAnswers.map((answer) => answer.value);
+      questions: questionStats.map((questionStat) => {
         const stats: Record<string, unknown> = {};
-
-        if (question.type === QuestionType.MULTIPLE_CHOICE) {
-          const config = this.asConfig(question.config);
-          const options = this.stringArrayConfig(config, 'options') ?? [];
-          const optionCounts = new Map(options.map((option) => [option, 0]));
-          for (const value of values) {
-            if (!Array.isArray(value)) continue;
-            for (const selected of value) {
-              if (typeof selected === 'string' && optionCounts.has(selected)) {
-                optionCounts.set(selected, optionCounts.get(selected)! + 1);
-              }
-            }
-          }
-          stats.optionCounts = [...optionCounts].map(([option, count]) => ({
+        if (questionStat.type === QuestionType.MULTIPLE_CHOICE) {
+          stats.optionCounts = [...questionStat.optionCounts].map(([option, count]) => ({
             option,
             count,
           }));
-        } else if (question.type === QuestionType.RATING) {
-          const ratings = values.filter(
-            (value): value is number =>
-              typeof value === 'number' && Number.isFinite(value),
-          );
-          stats.average = ratings.length
-            ? Number((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(2))
+        } else if (questionStat.type === QuestionType.RATING) {
+          stats.average = questionStat.ratingCount
+            ? Number((questionStat.ratingSum / questionStat.ratingCount).toFixed(2))
             : null;
-          stats.min = ratings.length ? Math.min(...ratings) : null;
-          stats.max = ratings.length ? Math.max(...ratings) : null;
-        } else if (question.type === QuestionType.FILE_UPLOAD) {
-          stats.fileCount = values.reduce(
-            (count, value) => count + (Array.isArray(value) ? value.length : 0),
-            0,
-          );
+          stats.min = questionStat.ratingMin;
+          stats.max = questionStat.ratingMax;
+        } else if (questionStat.type === QuestionType.FILE_UPLOAD) {
+          stats.fileCount = questionStat.fileCount;
         }
 
         return {
-          questionId: question.id,
-          label: question.label,
-          type: question.type,
-          answerCount: questionAnswers.length,
+          questionId: questionStat.questionId,
+          label: questionStat.label,
+          type: questionStat.type,
+          answerCount: questionStat.answerCount,
           stats,
         };
       }),
@@ -132,89 +186,108 @@ export class ResponsesService {
     return form;
   }
 
-  async submit(formId: string, dto: SubmitResponseDto) {
-    const form = await this.prisma.form.findFirst({
-      where: { id: formId, deletedAt: null },
-      include: { questions: { orderBy: { position: 'asc' } } },
-    });
+  // Submit a response to a specific form, validating the answers against the form's questions and settings
+  async submit(formId: string, dto: SubmitResponseDto, userId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM forms WHERE id = ${formId}::uuid FOR UPDATE`;
 
-    if (!form) {
-      throw new NotFoundException('Form not found');
-    }
-    if (form.status === FormStatus.CLOSED) {
-      throw new BadRequestException(
-        'This form is closed and no longer accepts responses',
-      );
-    }
-    if (form.status !== FormStatus.PUBLISHED) {
-      throw new BadRequestException('Responses can only be submitted to published forms');
-    }
-
-    const deadline = this.getDeadline(form.settings);
-    if (deadline && deadline.getTime() <= Date.now()) {
-      throw new BadRequestException(
-        'The deadline for this form has passed',
-      );
-    }
-
-    const questions = form.questions as QuestionForValidation[];
-    const questionsById = new Map(questions.map((question) => [question.id, question]));
-    const answersByQuestionId = new Map<string, unknown>();
-    const errors: string[] = [];
-
-    for (const answer of dto.answers) {
-      if (answersByQuestionId.has(answer.questionId)) {
-        errors.push(`Question ${answer.questionId}: duplicate answer`);
-        continue;
-      }
-      if (!questionsById.has(answer.questionId)) {
-        errors.push(`Question ${answer.questionId}: does not belong to this form`);
-        continue;
-      }
-      answersByQuestionId.set(answer.questionId, answer.value);
-    }
-
-    const validatedAnswers: { questionId: string; value: Prisma.InputJsonValue }[] = [];
-    for (const question of questions) {
-      const hasAnswer = answersByQuestionId.has(question.id);
-      if (!hasAnswer) {
-        if (question.required) {
-          errors.push(`Question ${question.id} (${question.label}): answer is required`);
-        }
-        continue;
-      }
-
-      const value = answersByQuestionId.get(question.id);
-      if (this.isEmpty(value)) {
-        if (question.required) {
-          errors.push(`Question ${question.id} (${question.label}): answer is required`);
-        }
-        continue;
-      }
-
-      const validationError = this.validateAnswer(formId, question, value);
-      if (validationError) {
-        errors.push(`Question ${question.id} (${question.label}): ${validationError}`);
-        continue;
-      }
-
-      validatedAnswers.push({
-        questionId: question.id,
-        value: value as Prisma.InputJsonValue,
+      const form = await tx.form.findFirst({
+        where: { id: formId, deletedAt: null },
+        include: { questions: { orderBy: { position: 'asc' } } },
       });
-    }
 
-    if (errors.length > 0) {
-      throw new BadRequestException(errors);
-    }
+      if (!form) throw new NotFoundException('Form not found');
+      if (form.status === FormStatus.CLOSED) {
+        throw new BadRequestException(
+          'This form is closed and no longer accepts responses',
+        );
+      }
+      if (form.status !== FormStatus.PUBLISHED) {
+        throw new BadRequestException('Responses can only be submitted to published forms');
+      }
 
-    return this.prisma.response.create({
-      data: {
-        formId: form.id,
-        formVersion: form.version,
-        answers: { create: validatedAnswers },
-      },
-      include: { answers: true },
+      const policy = getResponsePolicy(form.settings);
+      if (policy.requiresIdentity && !userId) {
+        throw new UnauthorizedException(
+          'Sign in is required to submit a response to this form',
+        );
+      }
+
+      const deadline = this.getDeadline(form.settings);
+      if (deadline && deadline.getTime() <= Date.now()) {
+        throw new BadRequestException(
+          'The deadline for this form has passed',
+        );
+      }
+
+      const questions = form.questions as QuestionForValidation[];
+      const questionsById = new Map(questions.map((question) => [question.id, question]));
+      const answersByQuestionId = new Map<string, unknown>();
+      const errors: string[] = [];
+
+      for (const answer of dto.answers) {
+        if (answersByQuestionId.has(answer.questionId)) {
+          errors.push(`Question ${answer.questionId}: duplicate answer`);
+          continue;
+        }
+        if (!questionsById.has(answer.questionId)) {
+          errors.push(`Question ${answer.questionId}: does not belong to this form`);
+          continue;
+        }
+        answersByQuestionId.set(answer.questionId, answer.value);
+      }
+
+      const validatedAnswers: { questionId: string; value: Prisma.InputJsonValue }[] = [];
+      for (const question of questions) {
+        const hasAnswer = answersByQuestionId.has(question.id);
+        if (!hasAnswer) {
+          if (question.required) {
+            errors.push(`Question ${question.id} (${question.label}): answer is required`);
+          }
+          continue;
+        }
+
+        const value = answersByQuestionId.get(question.id);
+        if (this.isEmpty(value)) {
+          if (question.required) {
+            errors.push(`Question ${question.id} (${question.label}): answer is required`);
+          }
+          continue;
+        }
+ 
+        const validationError = this.validateAnswer(formId, question, value);
+        if (validationError) {
+          errors.push(`Question ${question.id} (${question.label}): ${validationError}`);
+          continue;
+        }
+
+        validatedAnswers.push({
+          questionId: question.id,
+          value: value as Prisma.InputJsonValue,
+        });
+      }
+
+      if (errors.length > 0) throw new BadRequestException(errors);
+
+      if (policy.oneResponse && userId) {
+        const existingResponse = await tx.response.findFirst({
+          where: { formId, respondentId: userId },
+          select: { id: true },
+        });
+        if (existingResponse) {
+          throw new ConflictException('You have already submitted a response to this form');
+        }
+      }
+
+      return tx.response.create({
+        data: {
+          formId: form.id,
+          formVersion: form.version,
+          respondentId: policy.requiresIdentity ? userId : null,
+          answers: { create: validatedAnswers },
+        },
+        include: { answers: true },
+      });
     });
   }
 
@@ -294,6 +367,9 @@ export class ResponsesService {
             return 'each file must include name, url, and size';
           }
           const file = item as Record<string, unknown>;
+          if (Object.keys(file).some((key) => !['name', 'url', 'size'].includes(key))) {
+            return 'file references cannot include unsupported fields';
+          }
           if (
             typeof file.name !== 'string' ||
             file.name.trim() === '' ||
@@ -305,12 +381,20 @@ export class ResponsesService {
           ) {
             return 'each file must include a name, url, and non-negative size';
           }
-          if (!this.isUploadedFileReference(formId, question.id, file.url)) {
+          if (!this.isUploadedFileReference(formId, question.id, {
+            name: file.name as string,
+            url: file.url as string,
+            size: file.size as number,
+          })) {
             return 'must reference a file uploaded for this question';
           }
           const extension = file.name.split('.').pop()?.toLowerCase();
-          const allowed = allowedTypes.map((type) => type.toLowerCase().replace(/^\./, ''));
-          if (!extension || !allowed.includes(extension)) {
+          const normalizeExtension = (value: string) =>
+            value === 'jpeg' ? 'jpg' : value;
+          const allowed = allowedTypes.map((type) =>
+            normalizeExtension(type.toLowerCase().replace(/^\./, '')),
+          );
+          if (!extension || !allowed.includes(normalizeExtension(extension))) {
             return `file type must be one of: ${allowedTypes.join(', ')}`;
           }
           if (file.size > maxSizeMb * 1024 * 1024) {
@@ -325,7 +409,7 @@ export class ResponsesService {
   private isUploadedFileReference(
     formId: string,
     questionId: string,
-    fileUrl: string,
+    file: { name: string; url: string; size: number },
   ): boolean {
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
@@ -334,7 +418,7 @@ export class ResponsesService {
 
     let url: URL;
     try {
-      url = new URL(fileUrl);
+      url = new URL(file.url);
     } catch {
       return false;
     }
@@ -356,7 +440,23 @@ export class ResponsesService {
     }
 
     const publicId = segments[5];
-    if (!publicId.startsWith(`${formId}_${questionId}_`)) return false;
+    const assetPrefix = `${formId}_${questionId}_`;
+    if (!publicId.startsWith(assetPrefix)) return false;
+    const metadata = publicId.slice(assetPrefix.length).match(
+      /^([a-f0-9]{32})_(\d+)_([a-f0-9]{64})\.([a-z0-9]+)$/,
+    );
+    if (!metadata) return false;
+
+    const [, , sizeText, fileNameHash, assetExtension] = metadata;
+    const fileExtension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (
+      !Number.isSafeInteger(file.size) ||
+      Number(sizeText) !== file.size ||
+      fileNameHash !== createHash('sha256').update(file.name).digest('hex') ||
+      assetExtension !== fileExtension
+    ) {
+      return false;
+    }
 
     cloudinary.config({
       cloud_name: cloudName,
@@ -372,7 +472,16 @@ export class ResponsesService {
       version: Number(segments[4].slice(1)),
     });
 
-    return url.toString() === expectedUrl;
+    const expected = new URL(expectedUrl);
+    const hasOnlyAnalyticsQuery = [...url.searchParams.keys()].every(
+      (key) => key === '_a',
+    );
+    return (
+      url.origin === expected.origin &&
+      url.pathname === expected.pathname &&
+      url.hash === '' &&
+      hasOnlyAnalyticsQuery
+    );
   }
 
   private isEmpty(value: unknown): boolean {

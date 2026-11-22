@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags, } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags, ApiUnauthorizedResponse, } from '@nestjs/swagger';
 import { ApiErrorResponseDto } from '../common/dto/api-response.dto';
-import { Public } from '../auth/decorators/public.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { OptionalAuth } from '../auth/decorators/optional-auth.decorator';
+import { OptionalCurrentUser } from '../auth/decorators/optional-current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { Role } from '../generated/prisma/client';
@@ -74,11 +75,12 @@ export class ResponsesController {
   }
 
   @Post()
-  @Public()
+  @OptionalAuth()
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Submit a response to a published form',
     description:
-      'Validates every supplied answer against the form questions and stores the response and answers together.',
+      'Validates every answer against the form questions. Send a Bearer JWT when anonymous submissions are disabled or one response per user is enabled.',
   })
   @ApiBody({
     type: SubmitResponseDto,
@@ -158,6 +160,14 @@ export class ResponsesController {
       },
     },
   })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'This form requires authentication because anonymous submissions are disabled or one response per user is enabled.',
+  })
+  @ApiConflictResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user has already submitted a response to this form.',
+  })
   @ApiNotFoundResponse({
     type: ApiErrorResponseDto,
     description: 'The form does not exist or has been deleted.',
@@ -171,7 +181,8 @@ export class ResponsesController {
   submit(
     @Param('formId', ParseUUIDPipe) formId: string,
     @Body() dto: SubmitResponseDto,
+    @OptionalCurrentUser() user: AuthenticatedUser | undefined,
   ) {
-    return this.responsesService.submit(formId, dto);
+    return this.responsesService.submit(formId, dto, user?.id);
   }
 }
