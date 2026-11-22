@@ -32,7 +32,11 @@ export class CreateFormDto {
 
   @ApiPropertyOptional({
     description: 'Optional JSON settings for this form.',
-    example: { allowAnonymous: true, thankYouMessage: 'Thanks for your feedback!' },
+    example: {
+      allowAnonymous: true,
+      one_response: false,
+      thankYouMessage: 'Thanks for your feedback!',
+    },
   })
   @IsOptional()
   @IsObject()
