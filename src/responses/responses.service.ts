@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException, } from '@nestjs/common';
+import { v2 as cloudinary } from 'cloudinary';
 import { FormStatus, Prisma, QuestionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubmitResponseDto } from './dto/submit-response.dto';
@@ -75,7 +76,7 @@ export class ResponsesService {
         continue;
       }
 
-      const validationError = this.validateAnswer(question, value);
+      const validationError = this.validateAnswer(formId, question, value);
       if (validationError) {
         errors.push(`Question ${question.id} (${question.label}): ${validationError}`);
         continue;
@@ -102,6 +103,7 @@ export class ResponsesService {
   }
 
   private validateAnswer(
+    formId: string,
     question: QuestionForValidation,
     value: unknown,
   ): string | undefined {
@@ -187,6 +189,9 @@ export class ResponsesService {
           ) {
             return 'each file must include a name, url, and non-negative size';
           }
+          if (!this.isUploadedFileReference(formId, question.id, file.url)) {
+            return 'must reference a file uploaded for this question';
+          }
           const extension = file.name.split('.').pop()?.toLowerCase();
           const allowed = allowedTypes.map((type) => type.toLowerCase().replace(/^\./, ''));
           if (!extension || !allowed.includes(extension)) {
@@ -199,6 +204,59 @@ export class ResponsesService {
         return undefined;
       }
     }
+  }
+
+  private isUploadedFileReference(
+    formId: string,
+    questionId: string,
+    fileUrl: string,
+  ): boolean {
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    const apiKey = process.env.CLOUDINARY_API_KEY;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    if (!cloudName || !apiKey || !apiSecret) return false;
+
+    let url: URL;
+    try {
+      url = new URL(fileUrl);
+    } catch {
+      return false;
+    }
+
+    if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com') {
+      return false;
+    }
+
+    const segments = url.pathname.split('/').filter(Boolean);
+    if (
+      segments.length !== 6 ||
+      segments[0] !== cloudName ||
+      segments[1] !== 'raw' ||
+      segments[2] !== 'authenticated' ||
+      !/^s--[^/]+--$/.test(segments[3]) ||
+      !/^v\d+$/.test(segments[4])
+    ) {
+      return false;
+    }
+
+    const publicId = segments[5];
+    if (!publicId.startsWith(`${formId}_${questionId}_`)) return false;
+
+    cloudinary.config({
+      cloud_name: cloudName,
+      api_key: apiKey,
+      api_secret: apiSecret,
+      secure: true,
+    });
+    const expectedUrl = cloudinary.url(publicId, {
+      resource_type: 'raw',
+      type: 'authenticated',
+      sign_url: true,
+      secure: true,
+      version: Number(segments[4].slice(1)),
+    });
+
+    return url.toString() === expectedUrl;
   }
 
   private isEmpty(value: unknown): boolean {
