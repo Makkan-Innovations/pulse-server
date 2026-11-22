@@ -39,6 +39,16 @@ const error = (statusCode: number, message: string, label: string) => ({
 @ApiTags('Questions')
 @ApiBearerAuth()
 @ApiExtraModels(ApiErrorResponseDto)
+@ApiUnauthorizedResponse({
+  type: ApiErrorResponseDto,
+  description: 'The bearer token is missing, invalid, or expired.',
+  example: error(401, 'Unauthorized', 'Unauthorized'),
+})
+@ApiForbiddenResponse({
+  type: ApiErrorResponseDto,
+  description: 'The user is not an admin or creator.',
+  example: error(403, 'Insufficient role', 'Forbidden'),
+})
 @Controller('forms/:formId/questions')
 @Roles(Role.ADMIN, Role.CREATOR)
 export class QuestionsController {
@@ -80,18 +90,8 @@ export class QuestionsController {
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
-    description: 'The question fields or type-specific config are invalid.',
+    description: 'The question fields or config are invalid, or the form already has responses.',
     example: error(400, 'config.min must be less than config.max', 'Bad Request'),
-  })
-  @ApiUnauthorizedResponse({
-    type: ApiErrorResponseDto,
-    description: 'The bearer token is missing, invalid, or expired.',
-    example: error(401, 'Unauthorized', 'Unauthorized'),
-  })
-  @ApiForbiddenResponse({
-    type: ApiErrorResponseDto,
-    description: 'The user is not an admin or creator.',
-    example: error(403, 'Insufficient role', 'Forbidden'),
   })
   @ApiNotFoundResponse({
     type: ApiErrorResponseDto,
@@ -112,8 +112,6 @@ export class QuestionsController {
     description: 'Questions ordered by position.',
     schema: { example: success(200, [questionExample]) },
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   findAll(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -134,15 +132,13 @@ export class QuestionsController {
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
-    description: 'The list contains missing, duplicate, or unrelated question IDs.',
+    description: 'The list is invalid or the form already has responses.',
     example: error(
       400,
       'questionIds must contain every question in this form exactly once',
       'Bad Request',
     ),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   reorder(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -161,11 +157,9 @@ export class QuestionsController {
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
-    description: 'The fields or type-specific config are invalid.',
+    description: 'The fields or config are invalid, or the form already has responses.',
     example: error(400, 'config.maxLength must be a positive integer', 'Bad Request'),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   update(
     @Param('formId', ParseUUIDPipe) formId: string,
@@ -183,22 +177,20 @@ export class QuestionsController {
   }
 
   @Delete(':questionId')
-  @ApiOperation({ summary: 'Delete a question with no submitted answers' })
+  @ApiOperation({ summary: 'Delete a question before the form receives responses' })
   @ApiOkResponse({
     description: 'Question deleted.',
     schema: { example: success(200, { id: questionExample.id, deleted: true }) },
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
-    description: 'The question already has submitted answers.',
+    description: 'Questions cannot be changed after the first response is submitted.',
     example: error(
       400,
-      'Cannot delete a question that has submitted answers',
+      'Questions cannot be changed after the first response has been submitted.',
       'Bad Request',
     ),
   })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
   remove(
     @Param('formId', ParseUUIDPipe) formId: string,
