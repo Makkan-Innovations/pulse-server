@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException, } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { FormStatus, Prisma, QuestionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ListResponsesQueryDto } from './dto/list-responses-query.dto';
 import { SubmitResponseDto } from './dto/submit-response.dto';
 
 type QuestionForValidation = {
@@ -15,6 +16,121 @@ type QuestionForValidation = {
 @Injectable()
 export class ResponsesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async summary(formId: string, userId: string, isAdmin: boolean) {
+    const form = await this.findManageableForm(formId, userId, isAdmin);
+    const [responseCount, answers] = await Promise.all([
+      this.prisma.response.count({ where: { formId } }),
+      this.prisma.answer.findMany({
+        where: { response: { is: { formId } } },
+        select: { questionId: true, value: true },
+      }),
+    ]);
+
+    return {
+      formId,
+      responseCount,
+      questions: form.questions.map((question) => {
+        const questionAnswers = answers.filter(
+          (answer) => answer.questionId === question.id,
+        );
+        const values = questionAnswers.map((answer) => answer.value);
+        const stats: Record<string, unknown> = {};
+
+        if (question.type === QuestionType.MULTIPLE_CHOICE) {
+          const config = this.asConfig(question.config);
+          const options = this.stringArrayConfig(config, 'options') ?? [];
+          const optionCounts = new Map(options.map((option) => [option, 0]));
+          for (const value of values) {
+            if (!Array.isArray(value)) continue;
+            for (const selected of value) {
+              if (typeof selected === 'string' && optionCounts.has(selected)) {
+                optionCounts.set(selected, optionCounts.get(selected)! + 1);
+              }
+            }
+          }
+          stats.optionCounts = [...optionCounts].map(([option, count]) => ({
+            option,
+            count,
+          }));
+        } else if (question.type === QuestionType.RATING) {
+          const ratings = values.filter(
+            (value): value is number =>
+              typeof value === 'number' && Number.isFinite(value),
+          );
+          stats.average = ratings.length
+            ? Number((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(2))
+            : null;
+          stats.min = ratings.length ? Math.min(...ratings) : null;
+          stats.max = ratings.length ? Math.max(...ratings) : null;
+        } else if (question.type === QuestionType.FILE_UPLOAD) {
+          stats.fileCount = values.reduce(
+            (count, value) => count + (Array.isArray(value) ? value.length : 0),
+            0,
+          );
+        }
+
+        return {
+          questionId: question.id,
+          label: question.label,
+          type: question.type,
+          answerCount: questionAnswers.length,
+          stats,
+        };
+      }),
+    };
+  }
+
+  async list(
+    formId: string,
+    userId: string,
+    isAdmin: boolean,
+    query: ListResponsesQueryDto,
+  ) {
+    await this.findManageableForm(formId, userId, isAdmin);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const [total, responses] = await Promise.all([
+      this.prisma.response.count({ where: { formId } }),
+      this.prisma.response.findMany({
+        where: { formId },
+        orderBy: { submittedAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { answers: true },
+      }),
+    ]);
+
+    return {
+      items: responses,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  private async findManageableForm(formId: string, userId: string, isAdmin: boolean) {
+    const form = await this.prisma.form.findFirst({
+      where: { id: formId, deletedAt: null },
+      select: {
+        id: true,
+        ownerId: true,
+        questions: {
+          orderBy: { position: 'asc' },
+          select: { id: true, label: true, type: true, config: true },
+        },
+      },
+    });
+
+    if (!form) throw new NotFoundException('Form not found');
+    if (!isAdmin && form.ownerId !== userId) {
+      throw new ForbiddenException('You do not have access to this form');
+    }
+    return form;
+  }
 
   async submit(formId: string, dto: SubmitResponseDto) {
     const form = await this.prisma.form.findFirst({
