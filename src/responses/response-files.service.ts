@@ -80,6 +80,7 @@ export class ResponseFilesService {
     try {
       uploaded = await this.uploadToCloudinary(file.buffer, {
         resource_type: 'raw',
+        type: 'authenticated', // Use authenticated type for secure access
         public_id: publicId,
         tags: ['pulse-response-file'],
       });
@@ -89,7 +90,13 @@ export class ResponseFilesService {
 
     return {
       name: safeName,
-      url: uploaded.secure_url,
+      url: cloudinary.url(uploaded.public_id, {
+        resource_type: 'raw',
+        type: 'authenticated',
+        sign_url: true,
+        secure: true,
+        version: uploaded.version,
+      }),
       size: uploaded.bytes,
     };
   }
