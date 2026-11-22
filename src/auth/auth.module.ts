@@ -19,6 +19,13 @@ import { JwtStrategy } from './strategies/jwt.strategy';
           throw new Error('JWT_SECRET must be set');
         }
 
+        if (
+          configService.get<string>('NODE_ENV') === 'production' &&
+          secret === 'change-me-in-production'
+        ) {
+          throw new Error('JWT_SECRET must be replaced before production startup');
+        }
+
         const configuredExpiresIn =
           configService.get<string>('JWT_EXPIRES_IN');
         const expiresIn = configuredExpiresIn
