@@ -10,7 +10,7 @@ type ExportQuestion = {
 export class ExportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getCsvExport(formId: string, userId: string, isAdmin: boolean) {
+  async getExportData(formId: string, userId: string, isAdmin: boolean) {
     const form = await this.prisma.form.findFirst({
       where: { id: formId, deletedAt: null },
       select: {
@@ -29,7 +29,7 @@ export class ExportsService {
     }
 
     return {
-      filename: `responses-${form.id}.csv`,
+      filename: `responses-${form.id}`,
       headers: form.questions.map((question) => question.label),
       rows: this.responseRows(form.id, form.questions),
     };
@@ -64,6 +64,20 @@ export class ExportsService {
       if (responses.length < 500) return;
     }
   }
+}
+
+export function toExcelCellValue(value: unknown): string | number | boolean {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (
+    Array.isArray(value) &&
+    value.every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))
+  ) {
+    return value.map((item) => item === null ? '' : String(item)).join('; ');
+  }
+  return JSON.stringify(value) ?? '';
 }
 
 export function encodeCsvCell(value: unknown): string {
