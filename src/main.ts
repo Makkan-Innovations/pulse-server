@@ -1,7 +1,4 @@
 import { NestFactory } from '@nestjs/core';
-import express from 'express';
-import { mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
@@ -22,10 +19,6 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1', {
       exclude: [{ path: '/', method: RequestMethod.GET }],
     });
-
-  const uploadDirectory = resolve(process.env.FILE_UPLOAD_DIR || 'uploads');
-  await mkdir(uploadDirectory, { recursive: true });
-  app.use('/api/v1/uploads', express.static(uploadDirectory, { dotfiles: 'deny' }));
 
   const config = new DocumentBuilder()
     .setTitle('Pulse API')
