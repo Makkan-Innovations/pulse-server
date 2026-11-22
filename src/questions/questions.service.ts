@@ -158,7 +158,7 @@ export class QuestionsService {
 
     if (lockAfterResponse && '_count' in form && form._count.responses > 0) {
       throw new BadRequestException(
-        'Questions cannot be changed after the first response has been submitted!!.',
+        'Questions cannot be changed after the first response has been submitted.',
       );
     }
   }
