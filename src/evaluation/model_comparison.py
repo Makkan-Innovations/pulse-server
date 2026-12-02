@@ -8,7 +8,10 @@ from sklearn.metrics import accuracy_score, classification_report
 from transformers import pipeline
 
 #Loading the shared 100 samples dataset from the CSV file created in the previous step.
-df = pd.read_csv("eval_100_samples.csv")
+from pathlib import Path
+
+DATA_PATH = Path(__file__).resolve().parent / "eval_100_samples.csv"
+df = pd.read_csv(DATA_PATH)
 
 #Normalizing true labels to lowercase for consistency
 y_true = df["true_label"].astype(str).str.strip().str.lower().tolist()
