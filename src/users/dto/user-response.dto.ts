@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiSuccessEnvelopeDto } from '../../common/dto/api-response.dto';
+import { UserStatus } from '../../generated/prisma/client';
 import { ApiRole } from '../role.mapper';
 
 export class UserDto {
@@ -38,12 +39,28 @@ export class UserDto {
   created_at: string;
 }
 
+export class AdminUserListItemDto extends UserDto {
+  @ApiProperty({
+    description: 'Account status. Disabled accounts cannot sign in or use existing tokens.',
+    enum: UserStatus,
+    example: UserStatus.ACTIVE,
+  })
+  status: UserStatus;
+
+  @ApiProperty({
+    description: 'Number of non-deleted forms owned by this user.',
+    minimum: 0,
+    example: 4,
+  })
+  formsOwned: number;
+}
+
 export class PaginatedUsersDto {
   @ApiProperty({
     description: 'Users on the current page.',
-    type: [UserDto],
+    type: [AdminUserListItemDto],
   })
-  items: UserDto[];
+  items: AdminUserListItemDto[];
 
   @ApiProperty({
     description: 'Current page number.',

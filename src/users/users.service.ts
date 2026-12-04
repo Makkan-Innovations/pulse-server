@@ -54,7 +54,14 @@ export class UsersService {
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
-        select: safeUserSelect,
+        select: {
+          ...safeUserSelect,
+          _count: {
+            select: {
+              forms: { where: { deletedAt: null } },
+            },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -63,7 +70,11 @@ export class UsersService {
     ]);
 
     return {
-      items: users.map(toApiUser),
+      items: users.map(({ _count, status, ...user }) => ({
+        ...toApiUser(user),
+        status,
+        formsOwned: _count.forms,
+      })),
       page,
       limit,
       total,

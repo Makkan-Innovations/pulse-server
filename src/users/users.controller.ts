@@ -20,6 +20,7 @@ import { Role } from '../generated/prisma/client';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import {
+  AdminUserListItemDto,
   CreateUserResponseDto,
   ListUsersResponseDto,
   PaginatedUsersDto,
@@ -31,6 +32,7 @@ import { UsersService } from './users.service';
 @ApiBearerAuth()
 @ApiExtraModels(
   ApiErrorResponseDto,
+  AdminUserListItemDto,
   UserDto,
   PaginatedUsersDto,
   CreateUserResponseDto,
@@ -156,6 +158,8 @@ export class UsersController {
             name: 'Amina Admin',
             email: 'admin@pulse.dev',
             role: 'admin',
+            status: 'ACTIVE',
+            formsOwned: 0,
             created_at: '2026-01-01T00:00:00.000Z',
           },
           {
@@ -163,6 +167,8 @@ export class UsersController {
             name: 'Casey Creator',
             email: 'creator@pulse.dev',
             role: 'creator',
+            status: 'ACTIVE',
+            formsOwned: 4,
             created_at: '2026-01-02T00:00:00.000Z',
           },
         ],
