@@ -21,14 +21,20 @@ export class FormsService {
     });
   }
 
-  findAll(ownerId: string, isAdmin: boolean) { // gets all forms for the given owner ID, or all forms if the user is an admin
-    return this.prisma.form.findMany({
+  async findAll(ownerId: string, isAdmin: boolean) { // gets all forms for the given owner ID, or all forms if the user is an admin
+    const forms = await this.prisma.form.findMany({
       where: {
         deletedAt: null,
         ...(isAdmin ? {} : { ownerId }),
       },
       orderBy: { createdAt: 'desc' },
+      include: { _count: { select: { responses: true } } },
     });
+
+    return forms.map(({ _count, ...form }) => ({
+      ...form,
+      responseCount: _count.responses,
+    }));
   }
 
   async findOne(id: string, ownerId: string, isAdmin: boolean) { // retrieves a single form by its ID

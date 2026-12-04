@@ -26,6 +26,11 @@ const formExample = {
   deletedAt: null,
 };
 
+const formListExample = {
+  ...formExample,
+  responseCount: 12,
+};
+
 const successExample = (statusCode: number, message: string, data: unknown) => ({
   success: true,
   statusCode,
@@ -101,7 +106,7 @@ export class FormsController {
   @ApiOperation({ summary: 'List forms available to the current user' })
   @ApiOkResponse({
     description: 'Returns the current creator’s forms, or all forms for an admin.',
-    schema: { example: successExample(200, 'OK', [formExample]) },
+    schema: { example: successExample(200, 'OK', [formListExample]) },
   })
   @ApiUnauthorizedResponse({
     type: ApiErrorResponseDto,
