@@ -56,6 +56,7 @@ export class UsersService {
         where,
         select: {
           ...safeUserSelect,
+          status: true,
           _count: {
             select: {
               forms: { where: { deletedAt: null } },
