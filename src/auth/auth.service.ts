@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { UserStatus } from '../generated/prisma/client';
 import { toApiUser } from '../users/user.mapper';
 import { safeUserSelect, type SafeUser } from '../users/user-select';
 import type { AuthTokensDto } from './dto/auth-response.dto';
@@ -24,11 +25,12 @@ export class AuthService {
       where: { email },
       select: {
         ...safeUserSelect,
+        status: true,
         passwordHash: true,
       },
     });
 
-    if (!user?.passwordHash) {
+    if (!user?.passwordHash || user.status !== UserStatus.ACTIVE) {
       throw new UnauthorizedException('Invalid email or password');
     }
 

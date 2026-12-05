@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { PasswordService } from '../auth/password.service';
-import { Prisma, Role } from '../generated/prisma/client';
+import { Prisma, Role, UserStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from './users.service';
 
@@ -18,6 +18,12 @@ const apiUser = {
   email: createdUser.email,
   role: 'creator',
   created_at: '2026-01-01T00:00:00.000Z',
+};
+
+const listedUser = {
+  ...createdUser,
+  status: UserStatus.ACTIVE,
+  _count: { forms: 2 },
 };
 
 describe('UsersService', () => {
@@ -85,12 +91,12 @@ describe('UsersService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('lists users with safe fields only', async () => {
-    prisma.user.findMany.mockResolvedValue([createdUser]);
+  it('lists users with their status and owned form count', async () => {
+    prisma.user.findMany.mockResolvedValue([listedUser]);
     prisma.user.count.mockResolvedValue(1);
 
     await expect(service.findAll({ page: 1, limit: 20 })).resolves.toEqual({
-      items: [apiUser],
+      items: [{ ...apiUser, status: UserStatus.ACTIVE, formsOwned: 2 }],
       page: 1,
       limit: 20,
       total: 1,
@@ -103,6 +109,12 @@ describe('UsersService', () => {
         email: true,
         role: true,
         createdAt: true,
+        status: true,
+        _count: {
+          select: {
+            forms: { where: { deletedAt: null } },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       skip: 0,
@@ -125,6 +137,12 @@ describe('UsersService', () => {
         email: true,
         role: true,
         createdAt: true,
+        status: true,
+        _count: {
+          select: {
+            forms: { where: { deletedAt: null } },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       skip: 10,

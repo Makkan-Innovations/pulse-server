@@ -1,7 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '../generated/prisma/client';
+import { Role, UserStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
@@ -11,6 +11,7 @@ const user = {
   name: 'Amina Admin',
   email: 'admin@pulse.dev',
   role: Role.ADMIN,
+  status: UserStatus.ACTIVE,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   passwordHash: 'hashed-password',
 };
@@ -55,6 +56,7 @@ describe('AuthService', () => {
         email: true,
         role: true,
         createdAt: true,
+        status: true,
         passwordHash: true,
       },
     });
