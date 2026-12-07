@@ -1,2 +1,8 @@
-fastapi
-uvicorn[standard]
+# Web server libraries for running pulse.py
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.0.0
+
+# AI libraries for running sentiment_model.py (RoBERTa)
+transformers>=4.40.0
+torch>=2.2.0

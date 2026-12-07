@@ -2,29 +2,23 @@
 
 FROM python:3.12-slim
 
-#Telling python not to create pyc file in the container
-ENV PYTHONDONTWRITEBYTECODE=1
-#To send python log directly to the container output
-ENV PYTHONUNBUFFERED=1
-
 #Creating a work directory named app
 WORKDIR /app
-
-#Creating a non-root user for smooth app running
-RUN useradd --create-home pulseuser
 
 # Copying the dependencies called requirements.txt into the container
 COPY requirements.txt .
 #Installing the package needed for the python
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --timeout=300 --retries=10 torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir --timeout=300 --retries=10 -r requirements.txt
 
-#Copying the FastAPI application into the container
-COPY pulse.py .
+#Pre-downloading the sentiment model weights to avoid downloading them at runtime
+RUN python -c "from transformers import pipeline; pipeline('sentiment-analysis', model='cardiffnlp/twitter-roberta-base-sentiment')"
 
-#Running the application as the non-root user
-USER pulseuser
 
-#Documenting the FastAPI inside the container 
+#Copying the sentiment_model.py file into the container
+COPY sentiment_model.py .
+
+#Exposing port 8000 for the FastAPI application
 EXPOSE 8000
 
 #Making sure the health endpoint result runs well and giving it a timeout
