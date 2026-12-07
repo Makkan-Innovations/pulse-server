@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -37,6 +38,8 @@ interface InvitationRecipient {
 
 @Injectable()
 export class FormsService {
+  private readonly logger = new Logger(FormsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailService: ResendEmailService,
@@ -226,6 +229,7 @@ export class FormsService {
     if (!sendOnPublish || !invitation) return result;
 
     const delivery = await this.deliverInvitations(
+      form.id,
       form.title,
       updated.slug!,
       invitation,
@@ -256,6 +260,7 @@ export class FormsService {
     }
 
     const delivery = await this.deliverInvitations(
+      form.id,
       form.title,
       form.slug,
       invitation,
@@ -264,6 +269,7 @@ export class FormsService {
   }
 
   private async deliverInvitations(
+    formId: string,
     title: string,
     slug: string,
     settings: FormInvitationSettings,
@@ -291,7 +297,11 @@ export class FormsService {
       }
     }
 
-    return { attempted: recipients.length, sent, failed };
+    const result = { attempted: recipients.length, sent, failed };
+    this.logger.log(
+      `Form invitations formId=${formId} attempted=${result.attempted} sent=${result.sent} failed=${result.failed}`,
+    );
+    return result;
   }
 
   private async getInvitationRecipients(

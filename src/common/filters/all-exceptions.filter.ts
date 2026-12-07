@@ -55,8 +55,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         }
       }
     } else {
+      const route = request.route?.path ?? request.path;
       this.logger.error(
-        `Unhandled exception for ${request.method} ${request.url}`,
+        `Unhandled exception for ${request.method} ${route}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
       message = 'Internal server error';
