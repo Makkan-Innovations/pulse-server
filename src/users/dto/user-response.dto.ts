@@ -90,3 +90,8 @@ export class ListUsersResponseDto extends ApiSuccessEnvelopeDto {
   @ApiProperty({ type: PaginatedUsersDto })
   data: PaginatedUsersDto;
 }
+
+export class UpdateUserRoleResponseDto extends ApiSuccessEnvelopeDto {
+  @ApiProperty({ type: UserDto })
+  data: UserDto;
+}

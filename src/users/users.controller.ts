@@ -1,31 +1,15 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiBearerAuth,
-  ApiBody,
-  ApiConflictResponse,
-  ApiCreatedResponse,
-  ApiExtraModels,
-  ApiForbiddenResponse,
-  ApiInternalServerErrorResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { Body,  Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, } from '@nestjs/common';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiExtraModels, ApiForbiddenResponse,
+         ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags, ApiUnauthorizedResponse,
+  } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ApiErrorResponseDto } from '../common/dto/api-response.dto';
 import { Role } from '../generated/prisma/client';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
-import {
-  AdminUserListItemDto,
-  CreateUserResponseDto,
-  ListUsersResponseDto,
-  PaginatedUsersDto,
-  UserDto,
-} from './dto/user-response.dto';
+import { UpdateUserRoleDto } from './dto/update-user-role.dto';
+import { AdminUserListItemDto, CreateUserResponseDto, ListUsersResponseDto, UpdateUserRoleResponseDto, PaginatedUsersDto, UserDto, } from './dto/user-response.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('Users')
@@ -37,6 +21,7 @@ import { UsersService } from './users.service';
   PaginatedUsersDto,
   CreateUserResponseDto,
   ListUsersResponseDto,
+  UpdateUserRoleResponseDto,
 )
 @Controller('users')
 @Roles(Role.ADMIN)
@@ -221,5 +206,62 @@ export class UsersController {
   })
   findAll(@Query() query: ListUsersQueryDto) {
     return this.usersService.findAll(query);
+  }
+
+  @Patch(':id/role')
+  @ResponseMessage('User role updated successfully')
+  @ApiOperation({
+    summary: 'Update a user role',
+    description: 'Admin only. Updates the role assigned to an existing user.',
+    operationId: 'updateUserRole',
+  })
+  @ApiParam({ name: 'id', description: 'User UUID.' })
+  @ApiBody({
+    type: UpdateUserRoleDto,
+    examples: {
+      creator: { summary: 'Assign creator role', value: { role: 'creator' } },
+    },
+  })
+  @ApiOkResponse({
+    type: UpdateUserRoleResponseDto,
+    description: 'User role updated successfully.',
+    example: {
+      success: true,
+      statusCode: 200,
+      message: 'User role updated successfully',
+      data: {
+        id: '00000000-0000-4000-8000-000000000002',
+        name: 'Casey Creator',
+        email: 'casey@pulse.dev',
+        role: 'creator',
+        created_at: '2026-01-02T00:00:00.000Z',
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'The user ID or requested role is invalid.',
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'Missing, invalid, or expired bearer token.',
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not an admin.',
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description: 'No user exists with the supplied ID.',
+  })
+  @ApiInternalServerErrorResponse({
+    type: ApiErrorResponseDto,
+    description: 'Unexpected server error.',
+  })
+  updateRole(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateUserRoleDto,
+  ) {
+    return this.usersService.updateRole(id, dto.role);
   }
 }
