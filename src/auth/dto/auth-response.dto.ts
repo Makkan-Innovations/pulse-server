@@ -46,6 +46,6 @@ export class VerifyResetCodeResponseDto extends ApiSuccessEnvelopeDto {
 }
 
 export class EmptyAuthResponseDto extends ApiSuccessEnvelopeDto {
-  @ApiProperty({ nullable: true, example: null })
+  @ApiProperty({ type: Object, nullable: true, example: null, description: 'No data returned.' })
   data: null;
 }
