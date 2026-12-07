@@ -1,11 +1,11 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, } from '@nestjs/common';
 import { PasswordService } from '../auth/password.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { PaginatedUsersDto, UserDto } from './dto/user-response.dto';
-import { toPrismaRole } from './role.mapper';
+import { ApiRole, toPrismaRole } from './role.mapper';
 import { toApiUser } from './user.mapper';
 import { safeUserSelect } from './user-select';
 
@@ -80,5 +80,26 @@ export class UsersService {
       limit,
       total,
     };
+  }
+
+  async updateRole(userId: string, role: ApiRole): Promise<UserDto> {
+    try {
+      const user = await this.prisma.user.update({
+        where: { id: userId },
+        data: { role: toPrismaRole(role) },
+        select: safeUserSelect,
+      });
+
+      return toApiUser(user);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        throw new NotFoundException('User not found');
+      }
+
+      throw error;
+    }
   }
 }
