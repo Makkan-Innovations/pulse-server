@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FormStatus, FormType } from '../generated/prisma/client';
+import { ResendEmailService } from '../email/resend-email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FormsService } from './forms.service';
 
@@ -9,8 +11,15 @@ describe('FormsService after responses exist', () => {
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    user: { findMany: jest.fn() },
   };
-  const service = new FormsService(prisma as unknown as PrismaService);
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    {
+      get: jest.fn().mockReturnValue('https://pulse-app-sigma-one.vercel.app'),
+    } as unknown as ConfigService,
+  );
   const formId = '00000000-0000-4000-8000-000000000101';
   const ownerId = '00000000-0000-4000-8000-000000000102';
 

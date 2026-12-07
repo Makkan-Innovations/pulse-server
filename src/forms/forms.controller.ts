@@ -66,7 +66,12 @@ export class FormsController {
           title: 'Customer Feedback Survey',
           description: 'Tell us how we are doing.',
           type: 'FEEDBACK',
-          settings: { allowAnonymous: true },
+          settings: {
+            allowAnonymous: true,
+            invitation_send_mode: 'manual',
+            invitation_recipient_mode: 'all_active',
+            invitation_recipient_ids: [],
+          },
         },
       },
     },
@@ -369,5 +374,43 @@ export class FormsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.formsService.publish(id, user.id, user.role === Role.ADMIN);
+  }
+
+  @Post(':id/invitations')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Send a published form invitation',
+    description:
+      'Sends the form share link to the active respondents selected in the saved form settings. Admins can send for any form; creators can send for their own forms.',
+  })
+  @ApiOkResponse({
+    description: 'Invitation delivery results.',
+    schema: {
+      example: successExample(200, 'OK', {
+        sentCount: 8,
+      }),
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'The form is not published or its recipient settings are invalid.',
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'A creator can only send invitations for their own forms.',
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description: 'The form does not exist or is not available to this user.',
+  })
+  sendInvitations(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.formsService.sendInvitations(
+      id,
+      user.id,
+      user.role === Role.ADMIN,
+    );
   }
 }
