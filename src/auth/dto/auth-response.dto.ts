@@ -31,3 +31,21 @@ export class CurrentUserResponseDto extends ApiSuccessEnvelopeDto {
   @ApiProperty({ type: UserDto })
   data: UserDto;
 }
+
+export class ResetTokenDataDto {
+  @ApiProperty({
+    description: 'One-use token for the reset-password endpoint.',
+    example: 'QeUoxbfK1pLs5mVxqF9a_ZxGJW5n-2aGx1L3n8bRtWk',
+  })
+  resetToken: string;
+}
+
+export class VerifyResetCodeResponseDto extends ApiSuccessEnvelopeDto {
+  @ApiProperty({ type: ResetTokenDataDto })
+  data: ResetTokenDataDto;
+}
+
+export class EmptyAuthResponseDto extends ApiSuccessEnvelopeDto {
+  @ApiProperty({ nullable: true, example: null })
+  data: null;
+}
