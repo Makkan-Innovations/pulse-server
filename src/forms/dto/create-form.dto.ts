@@ -36,6 +36,9 @@ export class CreateFormDto {
       allowAnonymous: true,
       one_response: false,
       thankYouMessage: 'Thanks for your feedback!',
+      invitation_send_mode: 'on_publish',
+      invitation_recipient_mode: 'selected',
+      invitation_recipient_ids: ['00000000-0000-4000-8000-000000000010'],
     },
   })
   @IsOptional()

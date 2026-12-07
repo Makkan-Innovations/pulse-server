@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual, } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { ResendEmailService } from '../email/resend-email.service';
 import { UserStatus } from '../generated/prisma/client';
 import { toApiUser } from '../users/user.mapper';
 import { safeUserSelect, type SafeUser } from '../users/user-select';
@@ -23,6 +24,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly passwordService: PasswordService,
+    private readonly emailService: ResendEmailService,
   ) {}
 
   async login(dto: LoginDto): Promise<AuthTokensDto> {
@@ -107,7 +109,11 @@ export class AuthService {
     });
 
     try {
-      await this.sendResetCode(user.email, code);
+      await this.emailService.send(
+        user.email,
+        'Your Pulse password reset code',
+        `Your password reset code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+      );
     } catch {
       await this.prisma.passwordResetCode.deleteMany({
         where: { userId: user.id, codeHash },
@@ -205,30 +211,6 @@ export class AuthService {
     return createHmac('sha256', secret)
       .update(`${email}:${code}`)
       .digest('hex');
-  }
-
-  private async sendResetCode(email: string, code: string): Promise<void> {
-    const apiKey = this.configService.get<string>('RESEND_API_KEY');
-    const from = this.configService.get<string>('RESEND_FROM_EMAIL');
-    if (!apiKey || !from) throw new Error('Resend email is not configured');
-
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: 'Your Pulse password reset code',
-        text: `Your password reset code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Resend rejected the email with status ${response.status}`);
-    }
   }
 
   private getExpiresInSeconds(): number {

@@ -1,11 +1,14 @@
-import { Body,  Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query, } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiExtraModels, ApiForbiddenResponse,
          ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags, ApiUnauthorizedResponse,
   } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ApiErrorResponseDto } from '../common/dto/api-response.dto';
 import { Role } from '../generated/prisma/client';
+import { ApiRole } from './role.mapper';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
@@ -122,11 +125,12 @@ export class UsersController {
   }
 
   @Get()
+  @Roles(Role.ADMIN, Role.CREATOR)
   @ResponseMessage('Users retrieved successfully')
   @ApiOperation({
     summary: 'List users',
     description:
-      'Admin only. Returns a paginated list with an optional role filter.',
+      'Admins can list all users with an optional role filter. Creators can list active respondents only.',
     operationId: 'listUsers',
   })
   @ApiOkResponse({
@@ -186,7 +190,8 @@ export class UsersController {
   })
   @ApiForbiddenResponse({
     type: ApiErrorResponseDto,
-    description: 'The authenticated user is not an admin.',
+    description:
+      'Creators can list active respondents only; admins can list all roles.',
     example: {
       success: false,
       statusCode: 403,
@@ -204,7 +209,17 @@ export class UsersController {
       error: 'Internal Server Error',
     },
   })
-  findAll(@Query() query: ListUsersQueryDto) {
+  findAll(
+    @Query() query: ListUsersQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (user.role === Role.CREATOR) {
+      if (query.role && query.role !== ApiRole.RESPONDENT) {
+        throw new ForbiddenException('Creators can only list respondents');
+      }
+      return this.usersService.findAll(query, true);
+    }
+
     return this.usersService.findAll(query);
   }
 

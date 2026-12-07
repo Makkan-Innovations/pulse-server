@@ -1,15 +1,51 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { isUUID } from 'class-validator';
 import { randomBytes } from 'node:crypto';
-import { Prisma, type FormStatus } from '../generated/prisma/client';
+import {
+  Prisma,
+  Role,
+  type FormStatus,
+  UserStatus,
+} from '../generated/prisma/client';
+import { ResendEmailService } from '../email/resend-email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateFormDto } from './dto/create-form.dto';
 import { UpdateFormDto } from './dto/update-form.dto';
 
+type InvitationTiming = 'manual' | 'on_publish';
+type InvitationAudience =
+  | 'all_active'
+  | 'selected';
+
+interface FormInvitationSettings {
+  timing: InvitationTiming;
+  audience: InvitationAudience;
+  respondentIds: string[];
+}
+
+interface InvitationRecipient {
+  id: string;
+  name: string;
+  email: string;
+}
+
 @Injectable()
 export class FormsService {
-  constructor(private readonly prisma: PrismaService) {} // Inject PrismaService to interact with the database
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailService: ResendEmailService,
+    private readonly configService: ConfigService,
+  ) {}
 
-  create(dto: CreateFormDto, ownerId: string) {  // Creates a new form in the database with the provided data and owner ID
+  async create(dto: CreateFormDto, ownerId: string) {
+    await this.validateInvitationSettings(dto.settings);
+
     return this.prisma.form.create({
       data: {
         title: dto.title,
@@ -104,8 +140,10 @@ export class FormsService {
           );
         }
 
+        await this.validateInvitationSettings(mergedSettings);
         data.settings = mergedSettings;
       } else {
+        await this.validateInvitationSettings(dto.settings);
         data.settings = dto.settings;
       }
     }
@@ -171,6 +209,10 @@ export class FormsService {
       return this.publishResult(form.id, form.slug);
     }
 
+    const invitation = this.readInvitationSettings(form.settings);
+    const sendOnPublish = invitation?.timing === 'on_publish';
+    if (sendOnPublish) this.getFrontendUrl();
+
     const updated = await this.prisma.form.update({
       where: { id: form.id },
       data: {
@@ -180,7 +222,202 @@ export class FormsService {
       select: { id: true, slug: true, status: true },
     });
 
-    return this.publishResult(updated.id, updated.slug!);
+    const result = this.publishResult(updated.id, updated.slug!);
+    if (!sendOnPublish || !invitation) return result;
+
+    const delivery = await this.deliverInvitations(
+      form.title,
+      updated.slug!,
+      invitation,
+    );
+    return { ...result, invitations: { sentCount: delivery.sent } };
+  }
+
+  async sendInvitations(id: string, ownerId: string, isAdmin: boolean) {
+    const form = await this.findOne(id, ownerId, isAdmin);
+    if (form.status !== 'PUBLISHED' || !form.slug) {
+      throw new BadRequestException(
+        'Invitations can only be sent for a published form',
+      );
+    }
+
+    const invitation =
+      this.readInvitationSettings(form.settings) ??
+      ({
+        timing: 'manual',
+        audience: 'all_active',
+        respondentIds: [],
+      } satisfies FormInvitationSettings);
+
+    if (invitation.timing !== 'manual') {
+      throw new BadRequestException(
+        'This form is configured to send invitations automatically when published',
+      );
+    }
+
+    const delivery = await this.deliverInvitations(
+      form.title,
+      form.slug,
+      invitation,
+    );
+    return { sentCount: delivery.sent };
+  }
+
+  private async deliverInvitations(
+    title: string,
+    slug: string,
+    settings: FormInvitationSettings,
+  ) {
+    const recipients = await this.getInvitationRecipients(settings);
+    const shareUrl = `${this.getFrontendUrl()}/f/${encodeURIComponent(slug)}`;
+    let sent = 0;
+    let failed = 0;
+
+    for (let index = 0; index < recipients.length; index += 10) {
+      const batch = recipients.slice(index, index + 10);
+      const results = await Promise.allSettled(
+        batch.map((recipient) =>
+          this.emailService.send(
+            recipient.email,
+            `You're invited: ${title}`,
+            `You have been invited to complete "${title}".\n\nOpen the form: ${shareUrl}`,
+          ),
+        ),
+      );
+
+      for (const result of results) {
+        if (result.status === 'fulfilled') sent += 1;
+        else failed += 1;
+      }
+    }
+
+    return { attempted: recipients.length, sent, failed };
+  }
+
+  private async getInvitationRecipients(
+    settings: FormInvitationSettings,
+  ): Promise<InvitationRecipient[]> {
+    const where = {
+      role: Role.RESPONDENT,
+      status: UserStatus.ACTIVE,
+      ...(settings.audience === 'selected'
+        ? { id: { in: settings.respondentIds } }
+        : {}),
+    };
+    const recipients = await this.prisma.user.findMany({
+      where,
+      select: { id: true, name: true, email: true },
+      orderBy: { name: 'asc' },
+    });
+
+    return recipients;
+  }
+
+  private async validateInvitationSettings(
+    settings: Prisma.InputJsonObject | undefined,
+  ): Promise<void> {
+    if (!settings) return;
+
+    const timing = settings.invitation_send_mode ?? 'manual';
+    const audience = settings.invitation_recipient_mode ?? 'all_active';
+    const respondentIds = settings.invitation_recipient_ids ?? [];
+
+    if (timing !== 'manual' && timing !== 'on_publish') {
+      throw new BadRequestException(
+        'invitation_send_mode must be manual or on_publish',
+      );
+    }
+    if (audience !== 'all_active' && audience !== 'selected') {
+      throw new BadRequestException(
+        'invitation_recipient_mode must be all_active or selected',
+      );
+    }
+    if (
+      !Array.isArray(respondentIds) ||
+      respondentIds.some((id) => typeof id !== 'string' || !isUUID(id))
+    ) {
+      throw new BadRequestException(
+        'invitation_recipient_ids must contain valid respondent UUIDs',
+      );
+    }
+    const ids = respondentIds as string[];
+    if (
+      audience === 'selected' &&
+      (respondentIds.length === 0 ||
+        new Set(ids).size !== respondentIds.length)
+    ) {
+      throw new BadRequestException(
+        'Select at least one unique respondent for selected invitations',
+      );
+    }
+    if (audience === 'all_active' && respondentIds.length > 0) {
+      throw new BadRequestException(
+        'invitation_recipient_ids can only be set when recipient mode is selected',
+      );
+    }
+
+    if (audience === 'selected') {
+      const found = await this.prisma.user.findMany({
+        where: {
+          id: { in: ids },
+          role: Role.RESPONDENT,
+          status: UserStatus.ACTIVE,
+        },
+        select: { id: true },
+      });
+      if (found.length !== respondentIds.length) {
+        throw new BadRequestException(
+          'Selected recipients must be active registered respondents',
+        );
+      }
+    }
+  }
+
+  private readInvitationSettings(
+    settings: Prisma.JsonValue,
+  ): FormInvitationSettings | undefined {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return undefined;
+    }
+
+    const value = settings as Record<string, unknown>;
+    const timing = value.invitation_send_mode ?? 'manual';
+    const audience = value.invitation_recipient_mode ?? 'all_active';
+    const respondentIds = value.invitation_recipient_ids ?? [];
+    if (
+      (timing !== 'manual' && timing !== 'on_publish') ||
+      (audience !== 'all_active' && audience !== 'selected') ||
+      !Array.isArray(respondentIds) ||
+      respondentIds.some((id) => typeof id !== 'string' || !isUUID(id))
+    ) {
+      throw new BadRequestException('Invitation settings are invalid');
+    }
+    if (
+      audience === 'selected' &&
+      (respondentIds.length === 0 ||
+        new Set(respondentIds).size !== respondentIds.length)
+    ) {
+      throw new BadRequestException('Invitation settings are invalid');
+    }
+    if (audience === 'all_active' && respondentIds.length > 0) {
+      throw new BadRequestException('Invitation settings are invalid');
+    }
+
+    return {
+      timing: timing as InvitationTiming,
+      audience: audience as InvitationAudience,
+      respondentIds: respondentIds as string[],
+    } as FormInvitationSettings;
+  }
+
+  private getFrontendUrl(): string {
+    const url = this.configService.get<string>('FRONTEND_URL')?.trim();
+    if (!url) {
+      throw new ServiceUnavailableException(
+        'FRONTEND_URL must be configured to send form invitations',
+      );
+    }
+    return url.replace(/\/+$/, '');
   }
 
   private publishResult(id: string, slug: string) {

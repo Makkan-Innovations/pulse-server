@@ -22,6 +22,7 @@ describe('AuthService', () => {
   const jwtService = { signAsync: jest.fn() };
   const configService = { get: jest.fn() };
   const passwordService = { verify: jest.fn(), hash: jest.fn() };
+  const emailService = { send: jest.fn() };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -36,6 +37,7 @@ describe('AuthService', () => {
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService,
       passwordService as unknown as PasswordService,
+      emailService as never,
     );
   });
 

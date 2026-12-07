@@ -35,7 +35,11 @@ export class UpdateFormDto {
   @ApiPropertyOptional({
     description:
       'Settings to update. After responses exist, only the deadline setting may change.',
-    example: { deadline: '2026-12-31T23:59:59.000Z' },
+    example: {
+      invitation_send_mode: 'manual',
+      invitation_recipient_mode: 'all_active',
+      invitation_recipient_ids: [],
+    },
   })
   @ValidateIf((_object, value) => value !== undefined)
   @IsObject()

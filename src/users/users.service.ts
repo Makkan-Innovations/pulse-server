@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, } from '@nestjs/common';
 import { PasswordService } from '../auth/password.service';
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, Role, UserStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
@@ -44,12 +44,17 @@ export class UsersService {
     }
   }
 
-  async findAll(query: ListUsersQueryDto): Promise<PaginatedUsersDto> {
+  async findAll(
+    query: ListUsersQueryDto,
+    activeRespondentsOnly = false,
+  ): Promise<PaginatedUsersDto> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const where: Prisma.UserWhereInput | undefined = query.role
-      ? { role: toPrismaRole(query.role) }
-      : undefined;
+    const where: Prisma.UserWhereInput | undefined = activeRespondentsOnly
+      ? { role: Role.RESPONDENT, status: UserStatus.ACTIVE }
+      : query.role
+        ? { role: toPrismaRole(query.role) }
+        : undefined;
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
