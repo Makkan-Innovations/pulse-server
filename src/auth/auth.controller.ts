@@ -27,9 +27,15 @@ import { Public } from './decorators/public.decorator';
 import {
   AuthTokensDto,
   CurrentUserResponseDto,
+  EmptyAuthResponseDto,
   LoginResponseDto,
+  ResetTokenDataDto,
+  VerifyResetCodeResponseDto,
 } from './dto/auth-response.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyResetCodeDto } from './dto/verify-reset-code.dto';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 
 @ApiTags('Auth')
@@ -39,6 +45,9 @@ import type { AuthenticatedUser } from './interfaces/authenticated-user.interfac
   UserDto,
   LoginResponseDto,
   CurrentUserResponseDto,
+  EmptyAuthResponseDto,
+  ResetTokenDataDto,
+  VerifyResetCodeResponseDto,
 )
 @Controller('auth')
 export class AuthController {
@@ -122,6 +131,124 @@ export class AuthController {
   })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage(
+    'If an account exists, password reset instructions will be sent.',
+  )
+  @ApiOperation({
+    summary: 'Request a password reset code',
+    description:
+      'Public endpoint. Always returns the same success response whether or not the email belongs to an account.',
+    operationId: 'forgotPassword',
+  })
+  @ApiBody({
+    type: ForgotPasswordDto,
+    examples: {
+      request: {
+        summary: 'Request a reset code',
+        value: { email: 'user@example.com' },
+      },
+    },
+  })
+  @ApiOkResponse({
+    type: EmptyAuthResponseDto,
+    description: 'Generic response to prevent account enumeration.',
+    example: {
+      success: true,
+      statusCode: 200,
+      message: 'If an account exists, password reset instructions will be sent.',
+      data: null,
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'Email is invalid.',
+  })
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto);
+  }
+
+  @Public()
+  @Post('verify-reset-code')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Reset code verified')
+  @ApiOperation({
+    summary: 'Verify a password reset code',
+    description:
+      'Public endpoint. Returns a short-lived one-use reset token when the code is valid.',
+    operationId: 'verifyResetCode',
+  })
+  @ApiBody({
+    type: VerifyResetCodeDto,
+    examples: {
+      request: {
+        summary: 'Verify the emailed code',
+        value: { email: 'user@example.com', code: '123456' },
+      },
+    },
+  })
+  @ApiOkResponse({
+    type: VerifyResetCodeResponseDto,
+    description: 'Code verified; use the token once to set a new password.',
+    example: {
+      success: true,
+      statusCode: 200,
+      message: 'Reset code verified',
+      data: { resetToken: 'QeUoxbfK1pLs5mVxqF9a_ZxGJW5n-2aGx1L3n8bRtWk' },
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description:
+      'The code is invalid, expired, or has exceeded its attempt limit.',
+  })
+  verifyResetCode(@Body() dto: VerifyResetCodeDto) {
+    return this.authService.verifyResetCode(dto);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Password reset successfully')
+  @ApiOperation({
+    summary: 'Set a new password',
+    description:
+      'Public endpoint. Consumes the one-use token returned by verify-reset-code.',
+    operationId: 'resetPassword',
+  })
+  @ApiBody({
+    type: ResetPasswordDto,
+    examples: {
+      request: {
+        summary: 'Set a new password',
+        value: {
+          resetToken: 'QeUoxbfK1pLs5mVxqF9a_ZxGJW5n-2aGx1L3n8bRtWk',
+          newPassword: 'NewPassword123!',
+        },
+      },
+    },
+  })
+  @ApiOkResponse({
+    type: EmptyAuthResponseDto,
+    description: 'Password updated successfully.',
+    example: {
+      success: true,
+      statusCode: 200,
+      message: 'Password reset successfully',
+      data: null,
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description:
+      'The reset token is invalid or expired, or the password is invalid.',
+  })
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 
   @Get('me')
