@@ -132,6 +132,40 @@ export class FormsController {
     return this.formsService.findAll(user.id, user.role === Role.ADMIN);
   }
 
+  @Get('available')
+  @Roles(Role.RESPONDENT)
+  @ApiOperation({
+    summary: 'List forms currently available to the signed-in respondent',
+    description:
+      'Returns published forms that are not deleted or past their deadline, with the respondent-specific hasResponded flag and share slug.',
+  })
+  @ApiOkResponse({
+    description: 'Available published forms for the current respondent.',
+    schema: {
+      example: successExample(200, 'OK', [
+        {
+          ...formExample,
+          status: 'PUBLISHED',
+          slug: 'feedback-form-2026',
+          hasResponded: false,
+        },
+      ]),
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'The bearer token is missing, invalid, or expired.',
+    example: errorExample(401, 'Unauthorized', 'Unauthorized'),
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not a respondent.',
+    example: errorExample(403, 'Insufficient role', 'Forbidden'),
+  })
+  findAvailable(@CurrentUser() user: AuthenticatedUser) {
+    return this.formsService.findAvailableForRespondent(user.id);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Retrieve a form by ID' })
   @ApiOkResponse({

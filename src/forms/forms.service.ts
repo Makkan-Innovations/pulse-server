@@ -76,6 +76,44 @@ export class FormsService {
     }));
   }
 
+  async findAvailableForRespondent(respondentId: string) {
+    const forms = await this.prisma.form.findMany({
+      where: {
+        status: 'PUBLISHED',
+        slug: { not: null },
+        deletedAt: null,
+      },
+      include: {
+        responses: {
+          where: { respondentId },
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const now = Date.now();
+    return forms
+      .filter((form) => {
+        const settings = form.settings;
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+          return true;
+        }
+
+        const deadline = (settings as Record<string, Prisma.JsonValue>).deadline;
+        if (deadline === undefined || deadline === null) return true;
+        if (typeof deadline !== 'string') return false;
+
+        const deadlineTime = new Date(deadline).getTime();
+        return Number.isFinite(deadlineTime) && deadlineTime > now;
+      })
+      .map(({ responses, ...form }) => ({
+        ...form,
+        hasResponded: responses.length > 0,
+      }));
+  }
+
   async findOne(id: string, ownerId: string, isAdmin: boolean) { // retrieves a single form by its ID
     const form = await this.prisma.form.findFirst({
       where: {
