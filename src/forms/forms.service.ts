@@ -67,12 +67,15 @@ export class FormsService {
         ...(isAdmin ? {} : { ownerId }),
       },
       orderBy: { createdAt: 'desc' },
-      include: { _count: { select: { responses: true } } },
+      include: {
+        _count: { select: { responses: true, questions: true } },
+      },
     });
 
     return forms.map(({ _count, ...form }) => ({
       ...form,
       responseCount: _count.responses,
+      questionCount: _count.questions,
     }));
   }
 

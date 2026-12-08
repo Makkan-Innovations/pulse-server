@@ -29,6 +29,7 @@ const formExample = {
 const formListExample = {
   ...formExample,
   responseCount: 12,
+  questionCount: 5,
 };
 
 const successExample = (statusCode: number, message: string, data: unknown) => ({
