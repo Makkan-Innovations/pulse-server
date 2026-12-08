@@ -26,8 +26,9 @@ class SentimentAnalyzer:
         )
 
     def _clean_label(self, raw_label: str) -> str:
+        cleaned = raw_label.strip().lower()
         #To convert different model output labels to a common format of "negative", "neutral", or "positive"
-        return label_map.get(raw_label.strip().lower(), "neutral")
+        return label_map.get(cleaned, label_map.get(raw_label.strip(), "neutral"))
 
     #For a single text (/predict endpoint)
     def predict(self, text: str) -> dict:
@@ -37,8 +38,14 @@ class SentimentAnalyzer:
         if not text:
             return {"sentiment": "neutral", "score": 0.0}
 
+        #Getting the prediction from the model
+        pred = self.pipe(text)[0]
+        return {
+            "sentiment": self._clean_label(pred["label"]),
+            "score": round(float(pred["score"]), 4)
+        }
+
     def predict_list(self, texts: list[str], batch_size: int = 16) -> list[dict]:
-        #Returning an empty list right away if the input list is empty
         if not texts:
             return []
 
