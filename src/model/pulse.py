@@ -31,7 +31,7 @@ analyzer = None if use_mock else SentimentAnalyzer()
 class PredictRequest(BaseModel):
     text: str
 
-#defining expected json body for list of texts
+#ML-14 Updated; defining expected json body for list of texts
 class BatchPredictRequest(BaseModel):
     #Raising from 100 to 250 so 200 answer batch (ml-14) is accepted
     texts: list[str] = Field(
