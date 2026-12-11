@@ -2,6 +2,9 @@ import os
 # Importing the dependency called "FastAPI" from the library "fastapi"
 from fastapi import FastAPI
 
+#Updated ml-25 library
+from summarizer import GroundedSummarizer
+
 #Importing BaseModel TO validate incoming Json from clients/BE
 from pydantic import BaseModel, Field
 
@@ -26,6 +29,7 @@ use_mock =(
 #Updated: Loading the real ROBERTa model if MOCK_MODE is not enabled, otherwise using a mock model for testing
 
 analyzer = None if use_mock else SentimentAnalyzer()
+summarizer = GroundedSummarizer()
 
 #defining json body for single text
 class PredictRequest(BaseModel):
@@ -39,6 +43,16 @@ class BatchPredictRequest(BaseModel):
         min_length=1,
         max_length=250,
         description="List of texts to analyze ( up tp 250)",
+    )
+
+#Updated for ml-15: SummarizeRequest to request schema for grounded summarization (/summarize)
+class SummarizeRequest(BaseModel):
+    texts: list[str] = Field(..., min_length= 1, max_length=250)
+    max_sentences: int = Field(
+        default=3,
+        ge=1,
+        le = 10,
+        description= " maximun no of grounded sentences to return",
     )
 
 #Updated:To return a fixed, predictable response for testing purposes when MOCK_MODE is enabled
@@ -86,3 +100,19 @@ def batch_predict_sentiment(payload: BatchPredictRequest):
 
     results = analyzer.predict_list(payload.texts)
     return {"results": results, "count": len(results)}
+
+#Grounded extractive summary endpoint (ml-15)
+
+@app.post("/summarize")
+def summarize_texts(payload: SummarizeRequest):
+    result = summarizer.summarize(
+        texts=payload.texts,
+        max_sentences=payload.max_sentences,
+    )
+
+    return {
+        "summary": result["summary"],
+        "highlights": result["highlights"],
+        "source_count": result["source_count"],
+        "mode":"mock" if use_mock else "live",
+    }
