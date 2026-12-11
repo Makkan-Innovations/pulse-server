@@ -3,7 +3,7 @@ import os
 from fastapi import FastAPI
 
 #Importing BaseModel TO validate incoming Json from clients/BE
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Importing the SentimentAnalyzer class from the sentiment_model module in the model package
 from sentiment_model import SentimentAnalyzer
@@ -17,7 +17,10 @@ app=FastAPI(
 )
 
 #Updated:cHECKING IF MOCK MODE IS ENABLED BY READING THE ENVIRONMENT VARIABLE "MOCK_MODE"
-use_mock = os.getenv("MOCK_MODE", "false").strip().lower() in {"1", "yes", "true"}
+use_mock =(
+    os.getenv("MOCK_MODE", "").strip().lower() in {"1", "yes", "true"}
+    or os.getenv("MOCK_SENTIMENT", "").strip().lower() in {"1", "yes", "true"}
+)
 
 #To load the sentiment model once when the server starts up
 #Updated: Loading the real ROBERTa model if MOCK_MODE is not enabled, otherwise using a mock model for testing
@@ -28,9 +31,15 @@ analyzer = None if use_mock else SentimentAnalyzer()
 class PredictRequest(BaseModel):
     text: str
 
-#defining expected json body for list of texts
+#ML-14 Updated; defining expected json body for list of texts
 class BatchPredictRequest(BaseModel):
-    texts: list[str]
+    #Raising from 100 to 250 so 200 answer batch (ml-14) is accepted
+    texts: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=250,
+        description="List of texts to analyze ( up tp 250)",
+    )
 
 #Updated:To return a fixed, predictable response for testing purposes when MOCK_MODE is enabled
 def mock_predict(text: str) -> dict:
