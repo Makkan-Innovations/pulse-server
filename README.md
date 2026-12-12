@@ -112,3 +112,65 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+
+# pulse-server
+
+## Pulse Server (ML Service) — Model Card & Limits
+
+FastAPI microservice providing sentiment analysis and grounded extractive summarization for pilot and event feedback.
+
+
+## 1. Model Card
+
+### Sentiment Analysis Model
+* **Model ID:** `cardiffnlp/twitter-roberta-base-sentiment-latest`
+* **Architecture & Training:** RoBERTa-base pretrained on ~124M English tweets and fine-tuned on the TweetEval sentiment benchmark (`negative`, `neutral`, `positive`).
+* **License:** CC-BY-4.0
+* **Accuracy & Benchmark Performance:**
+  * Achieves **~72%–73% macro-F1 / accuracy** on the public `tweet_eval` sentiment benchmark and **~78%–80% accuracy** on internal 100-sample project evaluation sets (`evaluation_100.csv`), outperforming VADER and TF-IDF + Logistic Regression baselines.
+  * Meets the **less than 10s SLA for 200 items** on CPU (~8.18s measured using `torch.inference_mode()` and chunked batch inference).
+
+### Grounded Summarization Engine
+* **Method:** Extractive TF-IDF sentence ranking (`scikit-learn` `TfidfVectorizer` + sentence splitting in `src/model/summarizer.py`).
+* **Grounding Guarantee:** 100% extractive—every highlight is copied verbatim from submitted non-blank inputs with deduplication and zero invented content.
+
+
+## 2. Known Limits & Constraints
+
+* **Language Scope:** Optimized for **English** text only; non-English, heavy pidgin/slang, or code-switched inputs may produce lower-confidence or inaccurate labels.
+
+* **Token Truncation:** Inputs exceeding **512 tokens** (or the configured tokenizer max length) are truncated by the RoBERTa tokenizer, so sentiment at the end of very long responses can be missed.
+
+* **Mixed-Clause & Sarcastic Text:** Sentences combining praise and complaints (e.g., *"Great slides, but audio cut out"*) or sarcasm often yield lower confidence scores (~0.50–0.60) or lean toward one dominant polarity.
+
+* **Factual / Unemotional Complaints:** Matter-of-fact issue reports without strong emotional words (e.g., *"Audio cut out briefly"*) may be classified as `neutral` rather than `negative`.
+
+* **Request & Batch Size Caps:**
+  * `POST /predict/batch`: `1` to `250` texts per request (returns `422` outside this range).
+  * `POST /summarize`: `1` to `250` texts per request; `max_sentences` must be `1` to `10` (default `3`; returns `422` otherwise).
+
+* **Extractive Summary Limits:** Because summarization is strictly extractive, it cannot paraphrase, merge clauses, or synthesize themes not explicitly stated in a single input sentence, and relies on punctuation or newlines for sentence splitting.
+* **Cold-Start Weight Download:** First run in live mode downloads ~500 MB of model weights from Hugging Face unless already cached locally.
+
+
+## 3. API Endpoints
+
+| Method | Endpoint | Purpose | Success | Validation Error |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/health` | Service health check (`{"status": "Okay"}`) | `200` | — |
+| `POST` | `/predict` | Single-text sentiment (`{"text": "..."}`) | `200` | `422` |
+| `POST` | `/predict/batch` | Batch sentiment (`{"texts": [...]}` up to 250 items) | `200` | `422` |
+| `POST` | `/summarize` | Grounded extractive summary (`{"texts": [...], "max_sentences": 3}`) | `200` | `422` |
+
+
+## 4. How to Run Locally
+### Run & Update (`pulse-server`)
+* **Start (live mode):**
+  ```powershell
+  uvicorn pulse:app --app-dir src/model --reload
+### Setup Virtual Environment
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
