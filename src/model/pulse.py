@@ -11,6 +11,15 @@ from pydantic import BaseModel, Field
 # Importing the SentimentAnalyzer class from the sentiment_model module in the model package
 from sentiment_model import SentimentAnalyzer
 
+# [POSITION 1 - TOP IMPORTS] Import ThemeGrouper for open-text theme grouping (ML-21)
+try:
+    # Works when running uvicorn from inside src/model
+    from theme_grouper import ThemeGrouper
+except ImportError:
+    # Fallback when running from the project root folder
+    from src.model.theme_grouper import ThemeGrouper
+
+
 
 # Creating an app called FastAPI and some description 
 app=FastAPI(
@@ -30,6 +39,9 @@ use_mock =(
 
 analyzer = None if use_mock else SentimentAnalyzer()
 summarizer = GroundedSummarizer()
+
+# [POSITION 2 - STARTUP INSTANCES] Creating ThemeGrouper once at startup right under summarizer
+theme_grouper = ThemeGrouper()
 
 #defining json body for single text
 class PredictRequest(BaseModel):
@@ -54,6 +66,23 @@ class SummarizeRequest(BaseModel):
         le = 10,
         description= " maximun no of grounded sentences to return",
     )
+
+
+# [POSITION 3 - REQUEST SCHEMAS] Add ThemeGroupRequest right below SummarizeRequest (ML-21)
+class ThemeGroupRequest(BaseModel):
+    texts: list[str] = Field(
+        ...,  # Required list of open-text answers
+        min_length=1,  # Reject empty lists with 422
+        max_length=250,  # Cap batch size at 250 items
+        description="List of open-text answers to group into themes (up to 250)",
+    )
+    max_themes: int = Field(
+        default=5,  # Default maximum number of theme groups
+        ge=1,  # At least 1 theme group
+        le=15,  # At most 15 theme groups
+        description="maximum number of theme groups to return",
+    )
+
 
 #Updated:To return a fixed, predictable response for testing purposes when MOCK_MODE is enabled
 def mock_predict(text: str) -> dict:
@@ -115,4 +144,20 @@ def summarize_texts(payload: SummarizeRequest):
         "highlights": result["highlights"],
         "source_count": result["source_count"],
         "mode":"mock" if use_mock else "live",
+    }
+
+# [POSITION 4 - ENDPOINTS] Add POST /themes at the bottom right after POST /summarize (ML-21)
+@app.post("/themes")
+def group_themes(payload: ThemeGroupRequest):
+    # Group open-text responses using ThemeGrouper
+    result = theme_grouper.group(
+        texts=payload.texts,
+        max_themes=payload.max_themes,
+    )
+    # Return grouped themes, counts, and current mode
+    return {
+        "themes": result["themes"],  # List of theme dicts with label, count, and answers
+        "total_answers": result["total_answers"],  # Total non-empty answers grouped
+        "theme_count": result["theme_count"],  # Number of theme groups returned
+        "mode": "mock" if use_mock else "live",  # Indicate mock or live runtime mode
     }
