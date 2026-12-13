@@ -19,7 +19,11 @@ except ImportError:
     # Fallback when running from the project root folder
     from src.model.theme_grouper import ThemeGrouper
 
-
+# ml-22 : Import NegativeFlagger whether running from src/model or repo root (ML-22)
+try:
+    from negative_flagger import NegativeFlagger  # Works when cwd/app-dir is src/model
+except ImportError:
+    from src.model.negative_flagger import NegativeFlagger  # Fallback from repo root
 
 # Creating an app called FastAPI and some description 
 app=FastAPI(
@@ -42,6 +46,9 @@ summarizer = GroundedSummarizer()
 
 # [POSITION 2 - STARTUP INSTANCES] Creating ThemeGrouper once at startup right under summarizer
 theme_grouper = ThemeGrouper()
+
+# ml 22 -Creaeting NegativeFlagger once at startup with default threshold 0.85
+negative_flagger = NegativeFlagger(threshold=0.85)
 
 #defining json body for single text
 class PredictRequest(BaseModel):
@@ -81,6 +88,21 @@ class ThemeGroupRequest(BaseModel):
         ge=1,  # At least 1 theme group
         le=15,  # At most 15 theme groups
         description="maximum number of theme groups to return",
+    )
+
+# ml 22- Request schema for flagging strongly negative feedback (ML-22)
+class FlagNegativeRequest(BaseModel):
+    texts: list[str] = Field(
+        ...,  # Required list of open-text answers
+        min_length=1,  # Reject empty lists with HTTP 422
+        max_length=250,  # Match batch size cap across endpoints
+        description="List of feedback texts to check for strong negative sentiment",
+    )
+    threshold: float = Field(
+        default=0.85,  # Default score cutoff for strong negative feedback
+        ge=0.0,  # Minimum allowed confidence score
+        le=1.0,  # Maximum allowed confidence score
+        description="Minimum negative confidence score (0.0 to 1.0) required to flag",
     )
 
 
@@ -160,4 +182,30 @@ def group_themes(payload: ThemeGroupRequest):
         "total_answers": result["total_answers"],  # Total non-empty answers grouped
         "theme_count": result["theme_count"],  # Number of theme groups returned
         "mode": "mock" if use_mock else "live",  # Indicate mock or live runtime mode
+    }
+
+# Strongly negative feedback flagging endpoint (ML-22)
+@app.post("/flag-negative")
+def flag_negative_feedback(payload: FlagNegativeRequest):
+    # Choose batch predictor based on active mock vs. live mode
+    def _predict_batch(items: list[str]) -> list[dict]:
+        if use_mock:  # Use fast deterministic mock_predict when mock mode is enabled
+            return [mock_predict(item) for item in items]
+        return analyzer.predict_list(items)  # Use real RoBERTa SentimentAnalyzer in live mode
+
+    # Run NegativeFlagger over incoming texts using the selected batch predictor
+    report = negative_flagger.flag_texts(
+        texts=payload.texts,
+        predict_batch_fn=_predict_batch,
+        threshold=payload.threshold,
+    )
+
+    # Return full report plus active mode
+    return {
+        "results": report["results"],  # Every evaluated text with sentiment, score, and flagged bool
+        "flagged_items": report["flagged_items"],  # Subset of strongly negative items
+        "total_count": report["total_count"],  # Total items evaluated
+        "flagged_count": report["flagged_count"],  # Number of strongly negative items
+        "threshold": report["threshold"],  # Cutoff score used
+        "mode": "mock" if use_mock else "live",  # Current runtime mode
     }
