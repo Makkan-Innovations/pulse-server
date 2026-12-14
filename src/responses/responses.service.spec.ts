@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { createHash } from 'node:crypto';
 import { FormStatus, QuestionType } from '../generated/prisma/client';
@@ -9,7 +9,8 @@ describe('ResponsesService', () => {
   const prisma = {
     $transaction: jest.fn(),
     form: { findFirst: jest.fn() },
-    response: { create: jest.fn(), count: jest.fn(), findMany: jest.fn() },
+    response: { create: jest.fn(), count: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
+    answer: { findMany: jest.fn() },
   };
   const transaction = {
     $queryRaw: jest.fn(),
@@ -360,5 +361,148 @@ describe('ResponsesService', () => {
     const result = await service.list(formId, userId, false, {});
 
     expect(result.items[0].respondentId).toBeNull();
+  });
+
+  it('validates email answers on email-format questions', async () => {
+    const emailQuestion = {
+      id: '00000000-0000-4000-8000-000000000106',
+      type: QuestionType.SHORT_TEXT,
+      label: 'Email',
+      required: true,
+      config: { maxLength: 255, format: 'email' },
+    };
+    prisma.form.findFirst.mockResolvedValue({
+      ...signedInForm({ allowAnonymous: true }),
+      questions: [emailQuestion],
+    });
+
+    await expect(service.submit(formId, {
+      answers: [{ questionId: emailQuestion.id, value: 'not-an-email' }],
+    })).rejects.toMatchObject({
+      response: { message: [expect.stringContaining('must be a valid email address')] },
+    });
+
+    await service.submit(formId, {
+      answers: [{ questionId: emailQuestion.id, value: 'ava@pulse.dev' }],
+    });
+    expect(prisma.response.create).toHaveBeenCalled();
+  });
+
+  it('includes respondent details on non-anonymous forms', async () => {
+    const respondent = { id: userId, name: 'Ava', email: 'ava@pulse.dev' };
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      ownerId: userId,
+      settings: { allowAnonymous: false },
+      questions: [],
+    });
+    prisma.response.count.mockResolvedValue(1);
+    prisma.response.findMany.mockResolvedValue([
+      { id: 'r1', respondentId: userId, respondent, answers: [] },
+    ]);
+
+    const result = await service.list(formId, userId, false, {});
+
+    expect(result.items[0]).toMatchObject({ respondentId: userId, respondent });
+  });
+
+  it('counts single-string multiple-choice answers in the summary', async () => {
+    const choice = questions[2];
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      ownerId: userId,
+      settings: {},
+      questions: [choice],
+    });
+    prisma.response.count.mockResolvedValue(2);
+    prisma.answer.findMany.mockResolvedValue([
+      { id: 'a1', questionId: choice.id, value: 'Email' },
+      { id: 'a2', questionId: choice.id, value: ['Email', 'Social'] },
+    ]);
+
+    const summary = await service.summary(formId, userId, false);
+
+    expect(summary.questions[0].stats.optionCounts).toEqual([
+      { option: 'Email', count: 2 },
+      { option: 'Social', count: 1 },
+    ]);
+  });
+
+  describe('respondent views', () => {
+    const visibleForm = (settings: Record<string, unknown>) => ({
+      id: formId,
+      settings,
+      questions: [questions[3], questions[4]],
+    });
+
+    it('refuses own answers unless the owner allows it', async () => {
+      prisma.form.findFirst.mockResolvedValue(visibleForm({ allowAnonymous: false }));
+
+      await expect(service.mine(formId, userId)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('refuses own answers on anonymous forms', async () => {
+      prisma.form.findFirst.mockResolvedValue(
+        visibleForm({ allowAnonymous: true, showOwnAnswers: true }),
+      );
+
+      await expect(service.mine(formId, userId)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.response.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns own answers in question order', async () => {
+      prisma.form.findFirst.mockResolvedValue(
+        visibleForm({ allowAnonymous: false, showOwnAnswers: true }),
+      );
+      prisma.response.findMany.mockResolvedValue([
+        {
+          id: 'r1',
+          submittedAt: new Date('2026-12-01T00:00:00Z'),
+          answers: [{ questionId: questions[3].id, value: 4 }],
+        },
+      ]);
+
+      const result = await service.mine(formId, userId);
+
+      expect(prisma.response.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { formId, respondentId: userId },
+      }));
+      expect(result.items[0].answers).toEqual([
+        { questionId: questions[3].id, label: 'Rating', type: QuestionType.RATING, value: 4 },
+      ]);
+    });
+
+    it('hides results until they are published', async () => {
+      prisma.form.findFirst.mockResolvedValue(visibleForm({ allowAnonymous: false }));
+
+      await expect(service.results(formId, userId)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('shows results only to people who responded on signed-in forms', async () => {
+      prisma.form.findFirst.mockResolvedValue(
+        visibleForm({ allowAnonymous: false, showResultsToRespondents: true }),
+      );
+      prisma.response.findFirst.mockResolvedValue(null);
+
+      await expect(service.results(formId)).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.results(formId, userId)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('returns aggregate results without file details', async () => {
+      prisma.form.findFirst.mockResolvedValue(
+        visibleForm({ allowAnonymous: false, showResultsToRespondents: true }),
+      );
+      prisma.response.findFirst.mockResolvedValue({ id: 'r1' });
+      prisma.response.count.mockResolvedValue(1);
+      prisma.answer.findMany.mockResolvedValue([
+        { id: 'a1', questionId: questions[3].id, value: 4 },
+        { id: 'a2', questionId: questions[4].id, value: [{ name: 'x.pdf', url: 'u', size: 1 }] },
+      ]);
+
+      const result = await service.results(formId, userId);
+
+      expect(result.questions[0].stats).toEqual({ average: 4, min: 4, max: 4 });
+      expect(result.questions[1].stats).toEqual({});
+    });
   });
 });

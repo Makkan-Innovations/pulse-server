@@ -52,13 +52,81 @@ export class ResponsesController {
     return this.responsesService.summary(formId, user.id, user.role === Role.ADMIN);
   }
 
+  @Get('mine')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "List the signed-in user's own responses to a form",
+    description:
+      'Allowed only when the form setting showOwnAnswers is true. Not available on anonymous forms, which do not record who responded.',
+  })
+  @ApiOkResponse({
+    description: 'Your responses, newest first, with answers in question order.',
+    schema: {
+      example: {
+        success: true,
+        statusCode: 200,
+        message: 'OK',
+        data: {
+          formId: '00000000-0000-4000-8000-000000000001',
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000201',
+              submittedAt: '2026-12-01T09:00:00.000Z',
+              answers: [
+                {
+                  questionId: '00000000-0000-4000-8000-000000000101',
+                  label: 'How was the sprint?',
+                  type: 'RATING',
+                  value: 4,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto, description: 'The form is anonymous or the owner has not enabled showOwnAnswers.' })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto, description: 'The form does not exist, is a draft, or has been deleted.' })
+  mine(
+    @Param('formId', ParseUUIDPipe) formId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.responsesService.mine(formId, user.id);
+  }
+
+  @Get('results')
+  @OptionalAuth()
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get respondent-safe aggregate results',
+    description:
+      'Allowed only when the form setting showResultsToRespondents is true. On forms that require sign-in, only people who responded can see results; ' +
+      'anonymous forms cannot check this, so anyone with the form ID can. Returns counts, option tallies and rating averages only: ' +
+      'no individual text answers, files or respondent details.',
+  })
+  @ApiOkResponse({ description: 'Same shape as the owner summary, with file statistics removed.' })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto, description: 'The form requires sign-in to view results.' })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto, description: 'Results are not published, or the user has not responded.' })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto, description: 'The form does not exist, is a draft, or has been deleted.' })
+  results(
+    @Param('formId', ParseUUIDPipe) formId: string,
+    @OptionalCurrentUser() user: AuthenticatedUser | undefined,
+  ) {
+    return this.responsesService.results(formId, user?.id);
+  }
+
   @Get()
   @Roles(Role.ADMIN, Role.CREATOR)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List form responses with pagination' })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20 })
-  @ApiOkResponse({ description: 'Paginated response records with their answers.' })
+  @ApiOkResponse({
+    description:
+      'Paginated response records with their answers. Each item has respondent: { id, name, email } on non-anonymous forms; ' +
+      'on anonymous forms respondent and respondentId are always null.',
+  })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto, description: 'The user does not own this form.' })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto, description: 'The form does not exist or has been deleted.' })
   list(

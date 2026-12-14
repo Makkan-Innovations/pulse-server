@@ -206,18 +206,22 @@ export class QuestionsService {
 
     switch (type) {
       case QuestionType.SHORT_TEXT: {
-        checkKeys(['maxLength', 'placeholder']);
+        checkKeys(['maxLength', 'placeholder', 'format']);
         const maxLength = values.maxLength === undefined
           ? 255
           : positiveInteger('maxLength', values.maxLength);
         if (values.placeholder !== undefined && typeof values.placeholder !== 'string') {
           throw new BadRequestException('config.placeholder must be a string');
         }
+        if (values.format !== undefined && values.format !== 'email') {
+          throw new BadRequestException('config.format must be "email" when set');
+        }
         return {
           maxLength,
           ...(values.placeholder !== undefined
             ? { placeholder: values.placeholder as string }
             : {}),
+          ...(values.format !== undefined ? { format: 'email' } : {}),
         };
       }
       case QuestionType.LONG_TEXT: {

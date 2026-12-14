@@ -17,8 +17,11 @@ import {
 import { ResendEmailService } from '../email/resend-email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  getRespondentVisibility,
   getResponsePolicy,
+  SETTINGS_EDITABLE_AFTER_RESPONSES,
   validateResponseSettings,
+  validateVisibilitySettings,
 } from '../responses/response-policy';
 import { CreateFormDto } from './dto/create-form.dto';
 import { UpdateFormDto } from './dto/update-form.dto';
@@ -35,6 +38,7 @@ interface FormInvitationSettings {
 }
 
 export type RespondentBlockReason =
+  | 'FORM_CLOSED'
   | 'DEADLINE_PASSED'
   | 'SIGN_IN_REQUIRED'
   | 'ALREADY_RESPONDED';
@@ -89,6 +93,7 @@ export class FormsService {
     }));
   }
 
+  // Published forms the respondent can open now. Each says whether they can still respond.
   async findAvailableForRespondent(respondentId: string) {
     const forms = await this.prisma.form.findMany({
       where: {
@@ -106,25 +111,72 @@ export class FormsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const now = Date.now();
     return forms
-      .filter((form) => {
-        const settings = form.settings;
-        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-          return true;
-        }
+      .filter((form) => !this.isPastDeadline(form.settings))
+      .map(({ responses, ...form }) => {
+        const policy = this.tryResponsePolicy(form.settings);
+        // Anonymous forms do not track who responded.
+        const hasResponded = Boolean(policy?.requiresIdentity) && responses.length > 0;
+        return {
+          ...form,
+          settings: this.publicSettings(form.settings),
+          hasResponded,
+          canRespond: policy !== null && !(policy.oneResponse && hasResponded),
+        };
+      });
+  }
 
-        const deadline = (settings as Record<string, Prisma.JsonValue>).deadline;
-        if (deadline === undefined || deadline === null) return true;
-        if (typeof deadline !== 'string') return false;
+  // Forms the respondent has submitted, including closed forms and forms past their deadline.
+  // Anonymous forms never appear here because they do not record who responded.
+  async findCompletedForRespondent(respondentId: string) {
+    const forms = await this.prisma.form.findMany({
+      where: {
+        deletedAt: null,
+        status: { not: 'DRAFT' },
+        responses: { some: { respondentId } },
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        type: true,
+        status: true,
+        slug: true,
+        settings: true,
+        responses: {
+          where: { respondentId },
+          select: { submittedAt: true },
+          orderBy: { submittedAt: 'desc' },
+        },
+      },
+    });
 
-        const deadlineTime = new Date(deadline).getTime();
-        return Number.isFinite(deadlineTime) && deadlineTime > now;
+    return forms
+      .flatMap(({ responses, ...form }) => {
+        const policy = this.tryResponsePolicy(form.settings);
+        if (!policy?.requiresIdentity || responses.length === 0) return [];
+
+        const acceptingResponses =
+          form.status === 'PUBLISHED' && !this.isPastDeadline(form.settings);
+        return [{
+          ...form,
+          settings: this.publicSettings(form.settings),
+          lastSubmittedAt: responses[0].submittedAt,
+          submissionCount: responses.length,
+          acceptingResponses,
+          canRespondAgain: acceptingResponses && !policy.oneResponse,
+        }];
       })
-      .map(({ responses, ...form }) => ({
-        ...form,
-        hasResponded: responses.length > 0,
-      }));
+      .sort((a, b) => b.lastSubmittedAt.getTime() - a.lastSubmittedAt.getTime());
+  }
+
+  // Lists must not fail because one form has unreadable response settings.
+  private tryResponsePolicy(settings: Prisma.JsonValue) {
+    try {
+      return getResponsePolicy(settings);
+    } catch {
+      return null;
+    }
   }
 
   async findOne(id: string, ownerId: string, isAdmin: boolean) { // retrieves a single form by its ID
@@ -181,19 +233,20 @@ export class FormsService {
       if (hasResponses) {
         const existingSettings = this.asSettingsObject(form.settings);
         const mergedSettings = { ...existingSettings, ...dto.settings };
-        const changedNonDeadlineSetting = Object.keys(mergedSettings).some(
+        const changedLockedSetting = Object.keys(mergedSettings).some(
           (key) =>
-            key !== 'deadline' &&
+            !SETTINGS_EDITABLE_AFTER_RESPONSES.includes(key) &&
             JSON.stringify(existingSettings[key]) !==
               JSON.stringify(mergedSettings[key]),
         );
 
-        if (changedNonDeadlineSetting) {
+        if (changedLockedSetting) {
           throw new BadRequestException(
-            'After a form receives responses, only its deadline setting can be changed',
+            'After a form receives responses, only its deadline and what respondents can see can be changed',
           );
         }
 
+        validateVisibilitySettings(mergedSettings);
         await this.validateInvitationSettings(mergedSettings);
         data.settings = mergedSettings;
       } else {
@@ -521,7 +574,30 @@ export class FormsService {
       throw new NotFoundException('Published form not found');
     }
 
+    return {
+      ...form,
+      settings: this.publicSettings(form.settings),
+      respondentState: await this.buildRespondentState(form, viewerId),
+    };
+  }
+
+  // Whether the signed-in user can answer this form, without loading its questions
+  async getMyStatus(id: string, viewerId: string) {
+    const form = await this.prisma.form.findFirst({
+      where: { id, deletedAt: null, status: { not: 'DRAFT' } },
+      select: { id: true, status: true, settings: true },
+    });
+    if (!form) throw new NotFoundException('Form not found');
+
+    return { formId: form.id, ...(await this.buildRespondentState(form, viewerId)) };
+  }
+
+  private async buildRespondentState(
+    form: { id: string; status: FormStatus; settings: Prisma.JsonValue },
+    viewerId?: string,
+  ) {
     const policy = getResponsePolicy(form.settings);
+    const visibility = getRespondentVisibility(form.settings);
     // Anonymous forms never store who responded, so there is nothing to look up for them.
     const hasResponded =
       viewerId && policy.requiresIdentity
@@ -532,22 +608,24 @@ export class FormsService {
         : false;
 
     let reason: RespondentBlockReason | null = null;
-    if (this.isPastDeadline(form.settings)) reason = 'DEADLINE_PASSED';
+    if (form.status !== 'PUBLISHED') reason = 'FORM_CLOSED';
+    else if (this.isPastDeadline(form.settings)) reason = 'DEADLINE_PASSED';
     else if (policy.requiresIdentity && !viewerId) reason = 'SIGN_IN_REQUIRED';
     else if (policy.oneResponse && hasResponded) reason = 'ALREADY_RESPONDED';
 
     return {
-      ...form,
-      settings: this.publicSettings(form.settings),
-      respondentState: {
-        anonymous: policy.allowAnonymous,
-        requiresSignIn: policy.requiresIdentity,
-        oneResponsePerPerson: policy.oneResponse,
-        isSignedIn: Boolean(viewerId),
-        hasResponded,
-        canRespond: reason === null,
-        reason,
-      },
+      anonymous: policy.allowAnonymous,
+      requiresSignIn: policy.requiresIdentity,
+      oneResponsePerPerson: policy.oneResponse,
+      isSignedIn: Boolean(viewerId),
+      hasResponded,
+      canRespond: reason === null,
+      reason,
+      // Mirrors the checks in GET /forms/:id/responses/mine and /responses/results
+      canViewOwnAnswers: visibility.showOwnAnswers && hasResponded,
+      canViewResults:
+        visibility.showResultsToRespondents &&
+        (policy.allowAnonymous || hasResponded),
     };
   }
 

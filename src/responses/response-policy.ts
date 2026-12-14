@@ -54,10 +54,46 @@ export function getResponsePolicy(settings: Prisma.JsonValue): ResponsePolicy {
   };
 }
 
+export type RespondentVisibility = {
+  /** Respondents may view the answers they submitted (not possible on anonymous forms). */
+  showOwnAnswers: boolean;
+  /** Respondents may view aggregate results (counts and averages only). */
+  showResultsToRespondents: boolean;
+};
+
+/** Settings the owner may still change after the form receives responses. */
+export const SETTINGS_EDITABLE_AFTER_RESPONSES = [
+  'deadline',
+  'showOwnAnswers',
+  'showResultsToRespondents',
+];
+
+// Reads what respondents are allowed to see. Both default to off.
+export function getRespondentVisibility(settings: unknown): RespondentVisibility {
+  const values = settings && typeof settings === 'object' && !Array.isArray(settings)
+    ? settings as Record<string, unknown>
+    : {};
+  return {
+    showOwnAnswers: values.showOwnAnswers === true,
+    showResultsToRespondents: values.showResultsToRespondents === true,
+  };
+}
+
 // Validates response settings when a form is created or edited
 export function validateResponseSettings(settings: unknown): void {
   const { allowAnonymous, oneResponse } = readResponseSettings(settings);
   if (allowAnonymous && oneResponse) {
     throw new BadRequestException(ANONYMOUS_ONE_RESPONSE_MESSAGE);
+  }
+  validateVisibilitySettings(settings);
+}
+
+export function validateVisibilitySettings(settings: unknown): void {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return;
+  const values = settings as Record<string, unknown>;
+  for (const key of ['showOwnAnswers', 'showResultsToRespondents']) {
+    if (values[key] !== undefined && typeof values[key] !== 'boolean') {
+      throw new BadRequestException(`${key} must be true or false`);
+    }
   }
 }
