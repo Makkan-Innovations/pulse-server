@@ -345,3 +345,39 @@ describe('FormsService respondent visibility and status', () => {
     });
   });
 });
+
+describe('FormsService form detail', () => {
+  const prisma = { form: { findFirst: jest.fn() }, user: { findMany: jest.fn() } };
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    { get: jest.fn() } as unknown as ConfigService,
+  );
+  const formId = '00000000-0000-4000-8000-000000000101';
+  const ownerId = '00000000-0000-4000-8000-000000000102';
+
+  it('returns response and question counts', async () => {
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      title: 'Pulse check',
+      _count: { responses: 7, questions: 3 },
+    });
+
+    await expect(service.findDetail(formId, ownerId, false)).resolves.toEqual({
+      id: formId,
+      title: 'Pulse check',
+      responseCount: 7,
+      questionCount: 3,
+    });
+    expect(prisma.form.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: formId, deletedAt: null, ownerId },
+    }));
+  });
+
+  it('returns not found for another creator\'s form', async () => {
+    prisma.form.findFirst.mockResolvedValue(null);
+
+    await expect(service.findDetail(formId, ownerId, false))
+      .rejects.toThrow('Form not found');
+  });
+});
