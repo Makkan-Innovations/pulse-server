@@ -89,6 +89,7 @@ export class FormsService {
     }));
   }
 
+  // Published forms the respondent can open now. Each says whether they can still respond.
   async findAvailableForRespondent(respondentId: string) {
     const forms = await this.prisma.form.findMany({
       where: {
@@ -106,25 +107,72 @@ export class FormsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const now = Date.now();
     return forms
-      .filter((form) => {
-        const settings = form.settings;
-        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-          return true;
-        }
+      .filter((form) => !this.isPastDeadline(form.settings))
+      .map(({ responses, ...form }) => {
+        const policy = this.tryResponsePolicy(form.settings);
+        // Anonymous forms do not track who responded.
+        const hasResponded = Boolean(policy?.requiresIdentity) && responses.length > 0;
+        return {
+          ...form,
+          settings: this.publicSettings(form.settings),
+          hasResponded,
+          canRespond: policy !== null && !(policy.oneResponse && hasResponded),
+        };
+      });
+  }
 
-        const deadline = (settings as Record<string, Prisma.JsonValue>).deadline;
-        if (deadline === undefined || deadline === null) return true;
-        if (typeof deadline !== 'string') return false;
+  // Forms the respondent has submitted, including closed forms and forms past their deadline.
+  // Anonymous forms never appear here because they do not record who responded.
+  async findCompletedForRespondent(respondentId: string) {
+    const forms = await this.prisma.form.findMany({
+      where: {
+        deletedAt: null,
+        status: { not: 'DRAFT' },
+        responses: { some: { respondentId } },
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        type: true,
+        status: true,
+        slug: true,
+        settings: true,
+        responses: {
+          where: { respondentId },
+          select: { submittedAt: true },
+          orderBy: { submittedAt: 'desc' },
+        },
+      },
+    });
 
-        const deadlineTime = new Date(deadline).getTime();
-        return Number.isFinite(deadlineTime) && deadlineTime > now;
+    return forms
+      .flatMap(({ responses, ...form }) => {
+        const policy = this.tryResponsePolicy(form.settings);
+        if (!policy?.requiresIdentity || responses.length === 0) return [];
+
+        const acceptingResponses =
+          form.status === 'PUBLISHED' && !this.isPastDeadline(form.settings);
+        return [{
+          ...form,
+          settings: this.publicSettings(form.settings),
+          lastSubmittedAt: responses[0].submittedAt,
+          submissionCount: responses.length,
+          acceptingResponses,
+          canRespondAgain: acceptingResponses && !policy.oneResponse,
+        }];
       })
-      .map(({ responses, ...form }) => ({
-        ...form,
-        hasResponded: responses.length > 0,
-      }));
+      .sort((a, b) => b.lastSubmittedAt.getTime() - a.lastSubmittedAt.getTime());
+  }
+
+  // Lists must not fail because one form has unreadable response settings.
+  private tryResponsePolicy(settings: Prisma.JsonValue) {
+    try {
+      return getResponsePolicy(settings);
+    } catch {
+      return null;
+    }
   }
 
   async findOne(id: string, ownerId: string, isAdmin: boolean) { // retrieves a single form by its ID

@@ -195,3 +195,91 @@ describe('FormsService share link respondent state', () => {
     expect(prisma.form.create).not.toHaveBeenCalled();
   });
 });
+
+describe('FormsService respondent dashboard', () => {
+  const prisma = {
+    form: { findMany: jest.fn() },
+    user: { findMany: jest.fn() },
+  };
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    { get: jest.fn() } as unknown as ConfigService,
+  );
+  const respondentId = '00000000-0000-4000-8000-000000000301';
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('marks answered one-response forms as not respondable and hides invitation settings', async () => {
+    prisma.form.findMany.mockResolvedValue([
+      {
+        id: 'one-response',
+        settings: { oneResponse: true, invitation_recipient_ids: [respondentId] },
+        responses: [{ id: 'r1' }],
+      },
+      { id: 'multi', settings: {}, responses: [{ id: 'r2' }] },
+      { id: 'anonymous', settings: { allowAnonymous: true }, responses: [{ id: 'legacy' }] },
+      { id: 'expired', settings: { deadline: '2020-01-01T00:00:00.000Z' }, responses: [] },
+    ]);
+
+    const forms = await service.findAvailableForRespondent(respondentId);
+
+    expect(forms.map((form) => form.id)).toEqual(['one-response', 'multi', 'anonymous']);
+    expect(forms[0]).toMatchObject({
+      hasResponded: true,
+      canRespond: false,
+      settings: { oneResponse: true },
+    });
+    expect(forms[0].settings).not.toHaveProperty('invitation_recipient_ids');
+    expect(forms[1]).toMatchObject({ hasResponded: true, canRespond: true });
+    expect(forms[2]).toMatchObject({ hasResponded: false, canRespond: true });
+  });
+
+  it('lists completed forms, including closed ones, newest submission first', async () => {
+    prisma.form.findMany.mockResolvedValue([
+      {
+        id: 'closed',
+        status: FormStatus.CLOSED,
+        settings: { oneResponse: true },
+        responses: [{ submittedAt: new Date('2026-11-01T00:00:00Z') }],
+      },
+      {
+        id: 'open-multi',
+        status: FormStatus.PUBLISHED,
+        settings: {},
+        responses: [
+          { submittedAt: new Date('2026-12-02T00:00:00Z') },
+          { submittedAt: new Date('2026-12-01T00:00:00Z') },
+        ],
+      },
+      {
+        id: 'anonymous',
+        status: FormStatus.PUBLISHED,
+        settings: { allowAnonymous: true },
+        responses: [{ submittedAt: new Date('2026-12-03T00:00:00Z') }],
+      },
+    ]);
+
+    const forms = await service.findCompletedForRespondent(respondentId);
+
+    expect(prisma.form.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        deletedAt: null,
+        status: { not: 'DRAFT' },
+        responses: { some: { respondentId } },
+      },
+    }));
+    expect(forms.map((form) => form.id)).toEqual(['open-multi', 'closed']);
+    expect(forms[0]).toMatchObject({
+      submissionCount: 2,
+      lastSubmittedAt: new Date('2026-12-02T00:00:00Z'),
+      acceptingResponses: true,
+      canRespondAgain: true,
+    });
+    expect(forms[1]).toMatchObject({
+      submissionCount: 1,
+      acceptingResponses: false,
+      canRespondAgain: false,
+    });
+  });
+});

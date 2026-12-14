@@ -138,7 +138,9 @@ export class FormsController {
   @ApiOperation({
     summary: 'List forms currently available to the signed-in respondent',
     description:
-      'Returns published forms that are not deleted or past their deadline, with the respondent-specific hasResponded flag and share slug.',
+      'Returns published forms that are not deleted or past their deadline, with the share slug. ' +
+      'hasResponded is always false for anonymous forms, which do not record who responded. ' +
+      'canRespond is false when the respondent already answered a one-response form; show those under Completed instead.',
   })
   @ApiOkResponse({
     description: 'Available published forms for the current respondent.',
@@ -149,6 +151,7 @@ export class FormsController {
           status: 'PUBLISHED',
           slug: 'feedback-form-2026',
           hasResponded: false,
+          canRespond: true,
         },
       ]),
     },
@@ -165,6 +168,49 @@ export class FormsController {
   })
   findAvailable(@CurrentUser() user: AuthenticatedUser) {
     return this.formsService.findAvailableForRespondent(user.id);
+  }
+
+  @Get('completed')
+  @Roles(Role.RESPONDENT)
+  @ApiOperation({
+    summary: 'List forms the signed-in respondent has completed',
+    description:
+      'Returns forms the respondent has submitted, including closed forms and forms past their deadline, newest submission first. ' +
+      'Anonymous forms never appear because they do not record who responded. ' +
+      'acceptingResponses says whether the form is still open; canRespondAgain is true only when it is open and allows more than one response per person.',
+  })
+  @ApiOkResponse({
+    description: 'Completed forms for the current respondent.',
+    schema: {
+      example: successExample(200, 'OK', [
+        {
+          id: formExample.id,
+          title: formExample.title,
+          description: formExample.description,
+          type: formExample.type,
+          status: 'CLOSED',
+          slug: 'feedback-form-2026',
+          settings: { allowAnonymous: false, oneResponse: true },
+          lastSubmittedAt: '2026-12-01T09:00:00.000Z',
+          submissionCount: 1,
+          acceptingResponses: false,
+          canRespondAgain: false,
+        },
+      ]),
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'The bearer token is missing, invalid, or expired.',
+    example: errorExample(401, 'Unauthorized', 'Unauthorized'),
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not a respondent.',
+    example: errorExample(403, 'Insufficient role', 'Forbidden'),
+  })
+  findCompleted(@CurrentUser() user: AuthenticatedUser) {
+    return this.formsService.findCompletedForRespondent(user.id);
   }
 
   @Get(':id')
