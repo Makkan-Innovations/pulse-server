@@ -141,7 +141,8 @@ export class ResponsesService {
     isAdmin: boolean,
     query: ListResponsesQueryDto,
   ) {
-    await this.findManageableForm(formId, userId, isAdmin);
+    const form = await this.findManageableForm(formId, userId, isAdmin);
+    const isAnonymous = this.isAnonymousForm(form.settings);
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const [total, responses] = await Promise.all([
@@ -156,7 +157,10 @@ export class ResponsesService {
     ]);
 
     return {
-      items: responses,
+      // Older anonymous forms may have stored respondent IDs; never expose them to the form owner.
+      items: isAnonymous
+        ? responses.map((response) => ({ ...response, respondentId: null }))
+        : responses,
       pagination: {
         page,
         limit,
@@ -172,6 +176,7 @@ export class ResponsesService {
       select: {
         id: true,
         ownerId: true,
+        settings: true,
         questions: {
           orderBy: { position: 'asc' },
           select: { id: true, label: true, type: true, config: true },
@@ -218,6 +223,17 @@ export class ResponsesService {
         throw new BadRequestException(
           'The deadline for this form has passed',
         );
+      }
+
+      // Check eligibility before validating answers so a repeat respondent gets the real reason first.
+      if (policy.oneResponse && userId) {
+        const existingResponse = await tx.response.findFirst({
+          where: { formId, respondentId: userId },
+          select: { id: true },
+        });
+        if (existingResponse) {
+          throw new ConflictException('You have already submitted a response to this form');
+        }
       }
 
       const questions = form.questions as QuestionForValidation[];
@@ -268,16 +284,6 @@ export class ResponsesService {
       }
 
       if (errors.length > 0) throw new BadRequestException(errors);
-
-      if (policy.oneResponse && userId) {
-        const existingResponse = await tx.response.findFirst({
-          where: { formId, respondentId: userId },
-          select: { id: true },
-        });
-        if (existingResponse) {
-          throw new ConflictException('You have already submitted a response to this form');
-        }
-      }
 
       return tx.response.create({
         data: {
@@ -482,6 +488,15 @@ export class ResponsesService {
       url.hash === '' &&
       hasOnlyAnalyticsQuery
     );
+  }
+
+  // Listing must not fail on unreadable settings; fall back to hiding identities.
+  private isAnonymousForm(settings: Prisma.JsonValue): boolean {
+    try {
+      return getResponsePolicy(settings).allowAnonymous;
+    } catch {
+      return true;
+    }
   }
 
   private isEmpty(value: unknown): boolean {

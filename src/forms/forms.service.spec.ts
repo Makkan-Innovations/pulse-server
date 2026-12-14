@@ -91,3 +91,107 @@ describe('FormsService after responses exist', () => {
     });
   });
 });
+
+describe('FormsService share link respondent state', () => {
+  const prisma = {
+    form: { findFirst: jest.fn(), create: jest.fn() },
+    response: { findFirst: jest.fn() },
+    user: { findMany: jest.fn() },
+  };
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    { get: jest.fn() } as unknown as ConfigService,
+  );
+  const formId = '00000000-0000-4000-8000-000000000101';
+  const viewerId = '00000000-0000-4000-8000-000000000301';
+  const sharedForm = (settings: Record<string, unknown>) => ({
+    id: formId,
+    title: 'Pulse check',
+    status: FormStatus.PUBLISHED,
+    settings,
+    questions: [],
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.response.findFirst.mockResolvedValue(null);
+  });
+
+  it('blocks a signed-in respondent who already answered a one-response form', async () => {
+    prisma.form.findFirst.mockResolvedValue(sharedForm({ oneResponse: true }));
+    prisma.response.findFirst.mockResolvedValue({ id: 'existing' });
+
+    const form = await service.findPublishedBySlug('slug', viewerId);
+
+    expect(form.respondentState).toMatchObject({
+      hasResponded: true,
+      canRespond: false,
+      reason: 'ALREADY_RESPONDED',
+    });
+  });
+
+  it('asks for sign-in on forms that are not anonymous', async () => {
+    prisma.form.findFirst.mockResolvedValue(sharedForm({ oneResponse: true }));
+
+    const form = await service.findPublishedBySlug('slug');
+
+    expect(form.respondentState).toMatchObject({
+      requiresSignIn: true,
+      canRespond: false,
+      reason: 'SIGN_IN_REQUIRED',
+    });
+    expect(prisma.response.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('lets anyone answer anonymous forms without looking up identity', async () => {
+    prisma.form.findFirst.mockResolvedValue(sharedForm({ allowAnonymous: true }));
+
+    const form = await service.findPublishedBySlug('slug', viewerId);
+
+    expect(form.respondentState).toMatchObject({
+      anonymous: true,
+      requiresSignIn: false,
+      hasResponded: false,
+      canRespond: true,
+      reason: null,
+    });
+    expect(prisma.response.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('reports a passed deadline', async () => {
+    prisma.form.findFirst.mockResolvedValue(
+      sharedForm({ allowAnonymous: true, deadline: '2020-01-01T00:00:00.000Z' }),
+    );
+
+    const form = await service.findPublishedBySlug('slug');
+
+    expect(form.respondentState).toMatchObject({
+      canRespond: false,
+      reason: 'DEADLINE_PASSED',
+    });
+  });
+
+  it('does not expose invitation recipients publicly', async () => {
+    prisma.form.findFirst.mockResolvedValue(sharedForm({
+      allowAnonymous: true,
+      thankYouMessage: 'Thanks!',
+      invitation_send_mode: 'manual',
+      invitation_recipient_mode: 'selected',
+      invitation_recipient_ids: [viewerId],
+    }));
+
+    const form = await service.findPublishedBySlug('slug');
+
+    expect(form.settings).toEqual({ allowAnonymous: true, thankYouMessage: 'Thanks!' });
+  });
+
+  it('rejects creating an anonymous form limited to one response', async () => {
+    await expect(service.create({
+      title: 'Pulse check',
+      type: FormType.FEEDBACK,
+      settings: { allowAnonymous: true, oneResponse: true },
+    }, viewerId)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.form.create).not.toHaveBeenCalled();
+  });
+});
