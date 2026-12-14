@@ -16,6 +16,10 @@ import {
 } from '../generated/prisma/client';
 import { ResendEmailService } from '../email/resend-email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  getResponsePolicy,
+  validateResponseSettings,
+} from '../responses/response-policy';
 import { CreateFormDto } from './dto/create-form.dto';
 import { UpdateFormDto } from './dto/update-form.dto';
 
@@ -29,6 +33,11 @@ interface FormInvitationSettings {
   audience: InvitationAudience;
   respondentIds: string[];
 }
+
+export type RespondentBlockReason =
+  | 'DEADLINE_PASSED'
+  | 'SIGN_IN_REQUIRED'
+  | 'ALREADY_RESPONDED';
 
 interface InvitationRecipient {
   id: string;
@@ -47,6 +56,7 @@ export class FormsService {
   ) {}
 
   async create(dto: CreateFormDto, ownerId: string) {
+    validateResponseSettings(dto.settings);
     await this.validateInvitationSettings(dto.settings);
 
     return this.prisma.form.create({
@@ -187,6 +197,7 @@ export class FormsService {
         await this.validateInvitationSettings(mergedSettings);
         data.settings = mergedSettings;
       } else {
+        validateResponseSettings(dto.settings);
         await this.validateInvitationSettings(dto.settings);
         data.settings = dto.settings;
       }
@@ -480,7 +491,7 @@ export class FormsService {
     };
   }
 
-  async findPublishedBySlug(slug: string) {
+  async findPublishedBySlug(slug: string, viewerId?: string) {
     const form = await this.prisma.form.findFirst({
       where: { slug, status: 'PUBLISHED', deletedAt: null },
       select: {
@@ -510,7 +521,50 @@ export class FormsService {
       throw new NotFoundException('Published form not found');
     }
 
-    return form;
+    const policy = getResponsePolicy(form.settings);
+    // Anonymous forms never store who responded, so there is nothing to look up for them.
+    const hasResponded =
+      viewerId && policy.requiresIdentity
+        ? (await this.prisma.response.findFirst({
+            where: { formId: form.id, respondentId: viewerId },
+            select: { id: true },
+          })) !== null
+        : false;
+
+    let reason: RespondentBlockReason | null = null;
+    if (this.isPastDeadline(form.settings)) reason = 'DEADLINE_PASSED';
+    else if (policy.requiresIdentity && !viewerId) reason = 'SIGN_IN_REQUIRED';
+    else if (policy.oneResponse && hasResponded) reason = 'ALREADY_RESPONDED';
+
+    return {
+      ...form,
+      settings: this.publicSettings(form.settings),
+      respondentState: {
+        anonymous: policy.allowAnonymous,
+        requiresSignIn: policy.requiresIdentity,
+        oneResponsePerPerson: policy.oneResponse,
+        isSignedIn: Boolean(viewerId),
+        hasResponded,
+        canRespond: reason === null,
+        reason,
+      },
+    };
+  }
+
+  // Settings safe to show to respondents: invitation recipients are internal to the form owner
+  private publicSettings(settings: Prisma.JsonValue): Prisma.JsonObject {
+    const values = this.asSettingsObject(settings) as Prisma.JsonObject;
+    return Object.fromEntries(
+      Object.entries(values).filter(([key]) => !key.startsWith('invitation_')),
+    );
+  }
+
+  private isPastDeadline(settings: Prisma.JsonValue): boolean {
+    const deadline = this.asSettingsObject(settings).deadline;
+    if (deadline === undefined || deadline === null) return false;
+    if (typeof deadline !== 'string') return true;
+    const deadlineTime = new Date(deadline).getTime();
+    return !Number.isFinite(deadlineTime) || deadlineTime <= Date.now();
   }
 
   private asSettingsObject(value: Prisma.JsonValue): Prisma.InputJsonObject {

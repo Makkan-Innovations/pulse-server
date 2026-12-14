@@ -80,7 +80,8 @@ export class ResponsesController {
   @ApiOperation({
     summary: 'Submit a response to a published form',
     description:
-      'Validates every answer against the form questions. Send a Bearer JWT when anonymous submissions are disabled or one response per user is enabled.',
+      'Send a Bearer JWT unless the form is anonymous. Anonymous forms never store who responded. ' +
+      'Eligibility (status, deadline, sign-in, one response per person) is checked before answers are validated.',
   })
   @ApiBody({
     type: SubmitResponseDto,
@@ -162,7 +163,7 @@ export class ResponsesController {
   })
   @ApiUnauthorizedResponse({
     type: ApiErrorResponseDto,
-    description: 'This form requires authentication because anonymous submissions are disabled or one response per user is enabled.',
+    description: 'This form is not anonymous, so the respondent must sign in.',
   })
   @ApiConflictResponse({
     type: ApiErrorResponseDto,

@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { createHash } from 'node:crypto';
 import { FormStatus, QuestionType } from '../generated/prisma/client';
@@ -9,7 +9,7 @@ describe('ResponsesService', () => {
   const prisma = {
     $transaction: jest.fn(),
     form: { findFirst: jest.fn() },
-    response: { create: jest.fn() },
+    response: { create: jest.fn(), count: jest.fn(), findMany: jest.fn() },
   };
   const transaction = {
     $queryRaw: jest.fn(),
@@ -282,5 +282,83 @@ describe('ResponsesService', () => {
     await expect(service.submit(formId, { answers: validAnswers }))
       .rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.response.create).not.toHaveBeenCalled();
+  });
+
+  const userId = '00000000-0000-4000-8000-000000000301';
+  const signedInForm = (settings: Record<string, unknown>) => ({
+    id: formId,
+    status: FormStatus.PUBLISHED,
+    version: 3,
+    settings,
+    questions,
+  });
+
+  it('requires sign-in for forms that are not anonymous', async () => {
+    prisma.form.findFirst.mockResolvedValue(signedInForm({ allowAnonymous: false }));
+
+    await expect(service.submit(formId, { answers: validAnswers }))
+      .rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.response.create).not.toHaveBeenCalled();
+  });
+
+  it('never stores identity on anonymous forms, even when signed in', async () => {
+    await service.submit(formId, { answers: validAnswers }, userId);
+
+    expect(prisma.response.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ respondentId: null }),
+    }));
+  });
+
+  it('treats older anonymous forms with one response enabled as anonymous', async () => {
+    prisma.form.findFirst.mockResolvedValue(
+      signedInForm({ allowAnonymous: true, oneResponse: true }),
+    );
+
+    await service.submit(formId, { answers: validAnswers });
+
+    expect(transaction.response.findFirst).not.toHaveBeenCalled();
+    expect(prisma.response.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ respondentId: null }),
+    }));
+  });
+
+  it('rejects a repeat respondent before validating answers', async () => {
+    prisma.form.findFirst.mockResolvedValue(
+      signedInForm({ allowAnonymous: false, oneResponse: true }),
+    );
+    transaction.response.findFirst.mockResolvedValue({ id: 'existing' });
+
+    await expect(service.submit(formId, { answers: [] }, userId))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.response.create).not.toHaveBeenCalled();
+  });
+
+  it('stores the respondent on signed-in one-response forms', async () => {
+    prisma.form.findFirst.mockResolvedValue(
+      signedInForm({ allowAnonymous: false, oneResponse: true }),
+    );
+
+    await service.submit(formId, { answers: validAnswers }, userId);
+
+    expect(prisma.response.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ respondentId: userId }),
+    }));
+  });
+
+  it('hides stored respondent IDs from the owner on anonymous forms', async () => {
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      ownerId: userId,
+      settings: { allowAnonymous: true },
+      questions: [],
+    });
+    prisma.response.count.mockResolvedValue(1);
+    prisma.response.findMany.mockResolvedValue([
+      { id: 'r1', respondentId: '00000000-0000-4000-8000-000000000999', answers: [] },
+    ]);
+
+    const result = await service.list(formId, userId, false, {});
+
+    expect(result.items[0].respondentId).toBeNull();
   });
 });
