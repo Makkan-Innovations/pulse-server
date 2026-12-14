@@ -283,3 +283,65 @@ describe('FormsService respondent dashboard', () => {
     });
   });
 });
+
+describe('FormsService respondent visibility and status', () => {
+  const prisma = {
+    form: { findFirst: jest.fn(), update: jest.fn() },
+    response: { findFirst: jest.fn() },
+    user: { findMany: jest.fn() },
+  };
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    { get: jest.fn() } as unknown as ConfigService,
+  );
+  const formId = '00000000-0000-4000-8000-000000000101';
+  const userId = '00000000-0000-4000-8000-000000000301';
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('lets owners publish results after responses exist', async () => {
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      settings: { oneResponse: true },
+      _count: { responses: 3 },
+    });
+    prisma.form.update.mockResolvedValue({ id: formId });
+
+    await service.update(formId, userId, false, {
+      settings: { showResultsToRespondents: true, showOwnAnswers: true },
+    });
+
+    expect(prisma.form.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: {
+        settings: { oneResponse: true, showResultsToRespondents: true, showOwnAnswers: true },
+      },
+    }));
+  });
+
+  it('rejects non-boolean visibility settings', async () => {
+    prisma.form.findFirst.mockResolvedValue({ id: formId, settings: {}, _count: { responses: 1 } });
+
+    await expect(service.update(formId, userId, false, {
+      settings: { showOwnAnswers: 'yes' },
+    })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('reports a closed form and what the respondent may view', async () => {
+    prisma.form.findFirst.mockResolvedValue({
+      id: formId,
+      status: FormStatus.CLOSED,
+      settings: { oneResponse: true, showOwnAnswers: true },
+    });
+    prisma.response.findFirst.mockResolvedValue({ id: 'r1' });
+
+    await expect(service.getMyStatus(formId, userId)).resolves.toMatchObject({
+      formId,
+      hasResponded: true,
+      canRespond: false,
+      reason: 'FORM_CLOSED',
+      canViewOwnAnswers: true,
+      canViewResults: false,
+    });
+  });
+});

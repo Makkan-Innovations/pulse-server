@@ -213,6 +213,49 @@ export class FormsController {
     return this.formsService.findCompletedForRespondent(user.id);
   }
 
+  @Get(':id/my-status')
+  @Roles(Role.ADMIN, Role.CREATOR, Role.RESPONDENT)
+  @ApiOperation({
+    summary: 'Check whether the signed-in user can answer a form',
+    description:
+      'Same respondentState as GET /forms/share/:slug, by form ID and for any role. ' +
+      'reason is FORM_CLOSED, DEADLINE_PASSED, SIGN_IN_REQUIRED, ALREADY_RESPONDED or null. ' +
+      'hasResponded is always false on anonymous forms, which do not record who responded.',
+  })
+  @ApiOkResponse({
+    description: 'Respondent state for the current user.',
+    schema: {
+      example: successExample(200, 'OK', {
+        formId: formExample.id,
+        anonymous: false,
+        requiresSignIn: true,
+        oneResponsePerPerson: true,
+        isSignedIn: true,
+        hasResponded: true,
+        canRespond: false,
+        reason: 'ALREADY_RESPONDED',
+        canViewOwnAnswers: true,
+        canViewResults: false,
+      }),
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'The bearer token is missing, invalid, or expired.',
+    example: errorExample(401, 'Unauthorized', 'Unauthorized'),
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description: 'The form does not exist, is a draft, or has been deleted.',
+    example: errorExample(404, 'Form not found', 'Not Found'),
+  })
+  getMyStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.formsService.getMyStatus(id, user.id);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Retrieve a form by ID' })
   @ApiOkResponse({

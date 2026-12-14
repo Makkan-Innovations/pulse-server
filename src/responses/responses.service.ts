@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException, } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { isEmail } from 'class-validator';
 import { v2 as cloudinary } from 'cloudinary';
 import { FormStatus, Prisma, QuestionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListResponsesQueryDto } from './dto/list-responses-query.dto';
 import { SubmitResponseDto } from './dto/submit-response.dto';
-import { getResponsePolicy } from './response-policy';
+import { getRespondentVisibility, getResponsePolicy } from './response-policy';
 
 type QuestionForValidation = {
   id: string;
@@ -35,6 +36,14 @@ export class ResponsesService {
   // Get a summary of responses for a specific form, including counts and statistics for each question
   async summary(formId: string, userId: string, isAdmin: boolean) {
     const form = await this.findManageableForm(formId, userId, isAdmin);
+    return this.buildSummary(form);
+  }
+
+  private async buildSummary(form: {
+    id: string;
+    questions: { id: string; label: string; type: QuestionType; config: Prisma.JsonValue }[];
+  }) {
+    const formId = form.id;
     const responseCountPromise = this.prisma.response.count({ where: { formId } });
     const questionStats = form.questions.map<QuestionSummaryAccumulator>((question) => {
       const config = this.asConfig(question.config);
@@ -74,8 +83,10 @@ export class ResponsesService {
         if (!stats) continue;
         stats.answerCount++;
 
-        if (stats.type === QuestionType.MULTIPLE_CHOICE && Array.isArray(answer.value)) {
-          for (const selected of answer.value) {
+        if (stats.type === QuestionType.MULTIPLE_CHOICE) {
+          // The API stores a list of selections; older seeded data stores a single string.
+          const selections = Array.isArray(answer.value) ? answer.value : [answer.value];
+          for (const selected of selections) {
             if (typeof selected === 'string' && stats.optionCounts.has(selected)) {
               stats.optionCounts.set(selected, stats.optionCounts.get(selected)! + 1);
             }
@@ -152,15 +163,20 @@ export class ResponsesService {
         orderBy: { submittedAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
-        include: { answers: true },
+        include: {
+          answers: true,
+          respondent: { select: { id: true, name: true, email: true } },
+        },
       }),
     ]);
 
     return {
-      // Older anonymous forms may have stored respondent IDs; never expose them to the form owner.
-      items: isAnonymous
-        ? responses.map((response) => ({ ...response, respondentId: null }))
-        : responses,
+      // Anonymous forms never reveal who responded, even where older responses stored an ID.
+      items: responses.map((response) => ({
+        ...response,
+        respondentId: isAnonymous ? null : response.respondentId,
+        respondent: isAnonymous ? null : response.respondent,
+      })),
       pagination: {
         page,
         limit,
@@ -168,6 +184,98 @@ export class ResponsesService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  // The signed-in user's own responses, when the form owner allows respondents to see them
+  async mine(formId: string, userId: string) {
+    const form = await this.findRespondentVisibleForm(formId);
+    const visibility = getRespondentVisibility(form.settings);
+    if (this.isAnonymousForm(form.settings)) {
+      throw new ForbiddenException(
+        'Anonymous forms do not record who responded, so your answers cannot be shown',
+      );
+    }
+    if (!visibility.showOwnAnswers) {
+      throw new ForbiddenException('The form owner has not allowed respondents to view their answers');
+    }
+
+    const responses = await this.prisma.response.findMany({
+      where: { formId, respondentId: userId },
+      orderBy: { submittedAt: 'desc' },
+      select: {
+        id: true,
+        submittedAt: true,
+        answers: { select: { questionId: true, value: true } },
+      },
+    });
+
+    return {
+      formId,
+      items: responses.map((response) => {
+        const valuesByQuestionId = new Map(
+          response.answers.map((answer) => [answer.questionId, answer.value]),
+        );
+        return {
+          id: response.id,
+          submittedAt: response.submittedAt,
+          answers: form.questions
+            .filter((question) => valuesByQuestionId.has(question.id))
+            .map((question) => ({
+              questionId: question.id,
+              label: question.label,
+              type: question.type,
+              value: valuesByQuestionId.get(question.id),
+            })),
+        };
+      }),
+    };
+  }
+
+  // Aggregate results for respondents. Only counts and averages: individual text answers and files are never included.
+  async results(formId: string, userId?: string) {
+    const form = await this.findRespondentVisibleForm(formId);
+    if (!getRespondentVisibility(form.settings).showResultsToRespondents) {
+      throw new ForbiddenException('The form owner has not published results to respondents');
+    }
+
+    // On signed-in forms, only people who responded may see results. Anonymous forms cannot check this.
+    if (!this.isAnonymousForm(form.settings)) {
+      if (!userId) {
+        throw new UnauthorizedException('Sign in to view the results of this form');
+      }
+      const responded = await this.prisma.response.findFirst({
+        where: { formId, respondentId: userId },
+        select: { id: true },
+      });
+      if (!responded) {
+        throw new ForbiddenException('Results are only shown to people who responded');
+      }
+    }
+
+    const summary = await this.buildSummary(form);
+    return {
+      ...summary,
+      questions: summary.questions.map(({ stats, ...question }) => ({
+        ...question,
+        stats: question.type === QuestionType.FILE_UPLOAD ? {} : stats,
+      })),
+    };
+  }
+
+  private async findRespondentVisibleForm(formId: string) {
+    const form = await this.prisma.form.findFirst({
+      where: { id: formId, deletedAt: null, status: { not: FormStatus.DRAFT } },
+      select: {
+        id: true,
+        settings: true,
+        questions: {
+          orderBy: { position: 'asc' },
+          select: { id: true, label: true, type: true, config: true },
+        },
+      },
+    });
+    if (!form) throw new NotFoundException('Form not found');
+    return form;
   }
 
   private async findManageableForm(formId: string, userId: string, isAdmin: boolean) {
@@ -314,6 +422,13 @@ export class ResponsesService {
         const maxLength = this.numberConfig(config, 'maxLength') ?? defaultLength;
         if (value.length > maxLength) {
           return `must be at most ${maxLength} characters`;
+        }
+        if (
+          question.type === QuestionType.SHORT_TEXT &&
+          config.format === 'email' &&
+          !isEmail(value.trim())
+        ) {
+          return 'must be a valid email address';
         }
         return undefined;
       }

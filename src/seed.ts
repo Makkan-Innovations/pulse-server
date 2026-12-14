@@ -206,7 +206,7 @@ const responses: SeedResponse[] = [
     answers: [
       { position: 1, value: 'Riley' },
       { position: 2, value: 5 },
-      { position: 3, value: 'Search engine' },
+      { position: 3, value: ['Search engine'] },
       { position: 4, value: 'Nothing - the experience was great.' },
     ],
   },
@@ -216,7 +216,7 @@ const responses: SeedResponse[] = [
     answers: [
       { position: 1, value: 'Sam' },
       { position: 2, value: 3 },
-      { position: 3, value: 'Social media' },
+      { position: 3, value: ['Social media'] },
       { position: 4, value: 'Faster support responses.' },
     ],
   },
@@ -226,7 +226,7 @@ const responses: SeedResponse[] = [
     answers: [
       { position: 1, value: 'Taylor' },
       { position: 2, value: 4 },
-      { position: 3, value: 'Friend or colleague' },
+      { position: 3, value: ['Friend or colleague'] },
       { position: 4, value: 'More integrations, please.' },
     ],
   },
@@ -260,7 +260,7 @@ const responses: SeedResponse[] = [
     formId: seedUuid(103),
     respondentEmail: 'riley@pulse.dev',
     answers: [
-      { position: 1, value: 'March' },
+      { position: 1, value: ['March'] },
       { position: 2, value: 4 },
     ],
   },
@@ -268,7 +268,7 @@ const responses: SeedResponse[] = [
     formId: seedUuid(103),
     respondentEmail: 'sam@pulse.dev',
     answers: [
-      { position: 1, value: 'April' },
+      { position: 1, value: ['April'] },
       { position: 2, value: 5 },
     ],
   },
