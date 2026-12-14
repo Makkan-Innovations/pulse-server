@@ -179,6 +179,31 @@ export class FormsService {
     }
   }
 
+  // GET /forms/:id: the form plus the same counts as the forms list
+  async findDetail(id: string, ownerId: string, isAdmin: boolean) {
+    const form = await this.prisma.form.findFirst({
+      where: {
+        id,
+        deletedAt: null,
+        ...(isAdmin ? {} : { ownerId }),
+      },
+      include: {
+        _count: { select: { responses: true, questions: true } },
+      },
+    });
+
+    if (!form) {
+      throw new NotFoundException('Form not found');
+    }
+
+    const { _count, ...rest } = form;
+    return {
+      ...rest,
+      responseCount: _count.responses,
+      questionCount: _count.questions,
+    };
+  }
+
   async findOne(id: string, ownerId: string, isAdmin: boolean) { // retrieves a single form by its ID
     const form = await this.prisma.form.findFirst({
       where: {

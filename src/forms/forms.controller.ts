@@ -259,8 +259,8 @@ export class FormsController {
   @Get(':id')
   @ApiOperation({ summary: 'Retrieve a form by ID' })
   @ApiOkResponse({
-    description: 'Returns the requested form.',
-    schema: { example: successExample(200, 'OK', formExample) },
+    description: 'Returns the requested form with responseCount and questionCount.',
+    schema: { example: successExample(200, 'OK', formListExample) },
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,
@@ -291,7 +291,7 @@ export class FormsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.formsService.findOne(id, user.id, user.role === Role.ADMIN);
+    return this.formsService.findDetail(id, user.id, user.role === Role.ADMIN);
   }
 
   @Patch(':id')
