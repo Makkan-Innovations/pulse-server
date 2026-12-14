@@ -1,5 +1,6 @@
 # compiled output
 /dist
+/.seed-dist
 /node_modules
 /build
 
@@ -59,3 +60,12 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+<<<<<<< HEAD
+n<pilot_check_result.csv>
+n<pilot_check_results.csv>
+
+src/model/pilot_check_results.csv
+=======
+
+/src/generated/prisma
+>>>>>>> origin/dev
