@@ -213,6 +213,73 @@ export class FormsController {
     return this.formsService.findCompletedForRespondent(user.id);
   }
 
+  @Get('deleted')
+  @ApiOperation({
+    summary: 'List deleted forms that can be restored',
+    description:
+      'Creators see their own deleted forms; admins see all. Most recently deleted first, with responseCount and questionCount.',
+  })
+  @ApiOkResponse({
+    description: 'Deleted forms.',
+    schema: {
+      example: successExample(200, 'OK', [
+        { ...formListExample, deletedAt: '2026-12-10T09:30:00.000Z' },
+      ]),
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'The bearer token is missing, invalid, or expired.',
+    example: errorExample(401, 'Unauthorized', 'Unauthorized'),
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not an admin or creator.',
+    example: errorExample(403, 'Insufficient role', 'Forbidden'),
+  })
+  findDeleted(@CurrentUser() user: AuthenticatedUser) {
+    return this.formsService.findDeleted(user.id, user.role === Role.ADMIN);
+  }
+
+  @Post(':id/restore')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Restore a deleted form',
+    description:
+      'Clears deletedAt. Questions and responses are unchanged. The status is kept, so a form that was published is live on its share link again.',
+  })
+  @ApiOkResponse({
+    description: 'The restored form with responseCount and questionCount.',
+    schema: { example: successExample(200, 'OK', formListExample) },
+  })
+  @ApiBadRequestResponse({
+    type: ApiErrorResponseDto,
+    description: 'The ID is not a valid UUID.',
+    example: errorExample(400, 'Validation failed', 'Bad Request'),
+  })
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'The bearer token is missing, invalid, or expired.',
+    example: errorExample(401, 'Unauthorized', 'Unauthorized'),
+  })
+  @ApiForbiddenResponse({
+    type: ApiErrorResponseDto,
+    description: 'The authenticated user is not an admin or creator.',
+    example: errorExample(403, 'Insufficient role', 'Forbidden'),
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description:
+      'No deleted form with this ID is available to this user. This includes forms that are not deleted, so treat it as "already restored" after a retry.',
+    example: errorExample(404, 'Deleted form not found', 'Not Found'),
+  })
+  restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.formsService.restore(id, user.id, user.role === Role.ADMIN);
+  }
+
   @Get(':id/my-status')
   @Roles(Role.ADMIN, Role.CREATOR, Role.RESPONDENT)
   @ApiOperation({
