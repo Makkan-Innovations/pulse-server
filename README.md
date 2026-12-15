@@ -376,6 +376,15 @@ Run this with the production `DATABASE_URL` set. Keep migrations backward-compat
 
 The FastAPI skeleton for the Pulse ML service lives in [`src/model/`](src/model/README.md). It is separate from the NestJS API and is not started by `docker compose`.
 
+### Connecting the API to the ML service
+
+Set `ML_SERVICE_URL` (for example `http://localhost:8000`) to switch on AI analysis. Without it, `GET /forms/:formId/analysis` returns `{ enabled: false, analysis: null }` and the frontend shows that AI summaries are off.
+
+- `POST /forms/:formId/analysis` (owner or admin) sends the text of short- and long-text answers to the ML service and saves the result in the `analysis` table. Email fields and respondent details are never sent.
+- `GET /forms/:formId/analysis` returns the latest saved result, with `stale: true` once the response count has changed.
+- Each question gets sentiment counts (from `/predict/batch`), a grounded summary (`/summarize`), themes (`/themes`) and up to 10 strongly negative answers (score of at least 0.85).
+- Up to the latest 1000 answers per question are analysed; summaries and themes use the latest 250. For local testing without model weights, start the ML service with `MOCK_MODE=1`.
+
 ## Troubleshooting
 
 - **`.env` is missing:** copy it with `cp .env.example .env`. Compose and Prisma both read it.
