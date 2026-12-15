@@ -1,54 +1,18 @@
-# Multi-stage build for NestJS
-FROM node:24-alpine AS builder
+﻿FROM python:3.12-slim
 
 WORKDIR /app
 
-# Copy package files
-COPY package*.json ./
+COPY requirements.txt .
+RUN pip install --no-cache-dir --timeout=300 --retries=10 -r requirements.txt \
+    && pip install --no-cache-dir --timeout=300 --retries=10 torch --index-url https://download.pytorch.org/whl/cpu
 
-# Install all dependencies (including devDependencies needed for build)
-RUN npm ci
+RUN python -c "from transformers import pipeline; pipeline('sentiment-analysis', model='cardiffnlp/twitter-roberta-base-sentiment')"
 
-# Copy source files
-COPY tsconfig*.json ./
-COPY nest-cli.json ./
-COPY src ./src
+COPY src/ ./src/
 
-# Copy Prisma schema and generate the client into src/generated/prisma
-COPY prisma ./prisma
-COPY prisma7.config.ts ./
-RUN npx prisma generate
+EXPOSE 8000
 
-# Build the application
-RUN npm run build
+HEALTHCHECK --interval=30s --timeout=5s --start-period=8s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
 
-# Production stage
-FROM node:24-alpine AS production
-
-WORKDIR /app
-
-# Set environment to production
-ENV NODE_ENV=production
-
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nestjs -u 1001
-
-# Copy package files
-COPY package*.json ./
-
-# Install only production dependencies
-RUN npm ci --omit=dev --ignore-scripts && \
-    npm cache clean --force
-
-# Copy built artifacts from builder stage
-COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
-
-# Switch to non-root user
-USER nestjs
-
-# Expose port
-EXPOSE 3000
-
-# Start the application
-CMD ["node", "dist/main.js"]
+CMD ["uvicorn", "pulse:app", "--app-dir", "src/model", "--host", "0.0.0.0", "--port", "8000"]
