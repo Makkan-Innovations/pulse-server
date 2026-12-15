@@ -381,3 +381,78 @@ describe('FormsService form detail', () => {
       .rejects.toThrow('Form not found');
   });
 });
+
+describe('FormsService deleted forms', () => {
+  const prisma = {
+    form: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    user: { findMany: jest.fn() },
+  };
+  const service = new FormsService(
+    prisma as unknown as PrismaService,
+    { send: jest.fn() } as unknown as ResendEmailService,
+    { get: jest.fn() } as unknown as ConfigService,
+  );
+  const formId = '00000000-0000-4000-8000-000000000101';
+  const ownerId = '00000000-0000-4000-8000-000000000102';
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('lists only the creator\'s deleted forms, newest deletion first', async () => {
+    prisma.form.findMany.mockResolvedValue([
+      { id: formId, deletedAt: new Date(), _count: { responses: 4, questions: 2 } },
+    ]);
+
+    const forms = await service.findDeleted(ownerId, false);
+
+    expect(prisma.form.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { deletedAt: { not: null }, ownerId },
+      orderBy: { deletedAt: 'desc' },
+    }));
+    expect(forms[0]).toMatchObject({ id: formId, responseCount: 4, questionCount: 2 });
+    expect(forms[0]).not.toHaveProperty('_count');
+  });
+
+  it('lists every owner\'s deleted forms for admins', async () => {
+    prisma.form.findMany.mockResolvedValue([]);
+
+    await service.findDeleted(ownerId, true);
+
+    expect(prisma.form.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { deletedAt: { not: null } },
+    }));
+  });
+
+  it('restores a deleted form by clearing deletedAt', async () => {
+    prisma.form.findFirst.mockResolvedValue({ id: formId });
+    prisma.form.update.mockResolvedValue({
+      id: formId,
+      status: FormStatus.PUBLISHED,
+      deletedAt: null,
+      _count: { responses: 4, questions: 2 },
+    });
+
+    const restored = await service.restore(formId, ownerId, false);
+
+    expect(prisma.form.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: formId, deletedAt: { not: null }, ownerId },
+    }));
+    expect(prisma.form.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: formId },
+      data: { deletedAt: null },
+    }));
+    expect(restored).toMatchObject({
+      status: FormStatus.PUBLISHED,
+      deletedAt: null,
+      responseCount: 4,
+      questionCount: 2,
+    });
+  });
+
+  it('returns not found for forms that are not deleted or belong to someone else', async () => {
+    prisma.form.findFirst.mockResolvedValue(null);
+
+    await expect(service.restore(formId, ownerId, false))
+      .rejects.toThrow('Deleted form not found');
+    expect(prisma.form.update).not.toHaveBeenCalled();
+  });
+});
