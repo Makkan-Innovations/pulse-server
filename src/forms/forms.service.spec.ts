@@ -17,7 +17,7 @@ describe('FormsService after responses exist', () => {
     prisma as unknown as PrismaService,
     { send: jest.fn() } as unknown as ResendEmailService,
     {
-      get: jest.fn().mockReturnValue('https://pulse-app-sigma-one.vercel.app'),
+      get: jest.fn().mockReturnValue('https://pulse-app-steel-mu.vercel.app'),
     } as unknown as ConfigService,
   );
   const formId = '00000000-0000-4000-8000-000000000101';
