@@ -296,6 +296,59 @@ export class FormsService {
     });
   }
 
+  // Deleted forms the user can restore, most recently deleted first. Admins see every owner's.
+  async findDeleted(ownerId: string, isAdmin: boolean) {
+    const forms = await this.prisma.form.findMany({
+      where: {
+        deletedAt: { not: null },
+        ...(isAdmin ? {} : { ownerId }),
+      },
+      orderBy: { deletedAt: 'desc' },
+      include: {
+        _count: { select: { responses: true, questions: true } },
+      },
+    });
+
+    return forms.map(({ _count, ...form }) => ({
+      ...form,
+      responseCount: _count.responses,
+      questionCount: _count.questions,
+    }));
+  }
+
+  // Undoes a soft delete. Questions and responses were never removed, so they come back as they were.
+  // The status is kept: a form that was published is live on its share link again.
+  async restore(id: string, ownerId: string, isAdmin: boolean) {
+    const form = await this.prisma.form.findFirst({
+      where: {
+        id,
+        deletedAt: { not: null },
+        ...(isAdmin ? {} : { ownerId }),
+      },
+      select: { id: true },
+    });
+
+    if (!form) {
+      throw new NotFoundException('Deleted form not found');
+    }
+
+    const restored = await this.prisma.form.update({
+      where: { id: form.id },
+      data: { deletedAt: null },
+      include: {
+        _count: { select: { responses: true, questions: true } },
+      },
+    });
+    this.logger.log(`Form restored formId=${form.id}`);
+
+    const { _count, ...rest } = restored;
+    return {
+      ...rest,
+      responseCount: _count.responses,
+      questionCount: _count.questions,
+    };
+  }
+
   async changeStatus(
     id: string,
     ownerId: string,
