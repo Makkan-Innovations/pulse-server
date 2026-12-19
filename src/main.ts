@@ -9,7 +9,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const allowedOrigins = (
     process.env.CORS_ORIGINS ??
-    'http://localhost:3000,https://pulse-app-sigma-one.vercel.app'
+    'http://localhost:3000,https://pulse-app-steel-mu.vercel.app'
   )
     .split(',')
     .map((origin) => origin.trim())
